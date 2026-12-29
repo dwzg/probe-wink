@@ -59,7 +59,7 @@ fn main() -> anyhow::Result<()> {
     // Pin map per chip; see hw.rs.
     #[cfg(not(esp32))]
     let (side_pin, up, down, relay, led, supply) =
-        (p.pins.gpio6.into(), p.pins.gpio0.into(), p.pins.gpio1.into(), p.pins.gpio10.into(), p.pins.gpio7.into(),
+        (p.pins.gpio6.into(), p.pins.gpio1.into(), p.pins.gpio0.into(), p.pins.gpio10.into(), p.pins.gpio7.into(),
          (p.adc1, p.pins.gpio3));
     #[cfg(esp32)]
     let (side_pin, up, down, relay, led, supply) =

@@ -127,8 +127,8 @@ ESP-NOW master/slave needs a second board.
 
 | GPIO  | Name       | Direction        | Notes                                                        |
 |-------|------------|------------------|--------------------------------------------------------------|
-| 0     | SENSE_UP   | digital in, **active low**, no internal pull | stock UP line via N-MOSFET buffer + 330k pull-up to 3V3: line live → LOW, dead → HIGH (switching point about 1.4–7 V on the line over part spread and temperature, so 12 V is solidly live); deep-sleep wake on LOW |
-| 1     | SENSE_DOWN | digital in, **active low**, no internal pull | stock DOWN line, same buffer; deep-sleep wake on LOW |
+| 0     | SENSE_DOWN | digital in, **active low**, no internal pull | stock DOWN line, same buffer as SENSE_UP; deep-sleep wake on LOW |
+| 1     | SENSE_UP   | digital in, **active low**, no internal pull | stock UP line via N-MOSFET buffer + 330k pull-up to 3V3: line live → LOW, dead → HIGH (switching point about 1.4–7 V on the line over part spread and temperature, so 12 V is solidly live); deep-sleep wake on LOW |
 | 3     | VSENSE     | analog, ADC1_CH3 | module +12 V (after the reverse diode, the coil rail) via 1 MΩ / 68 kΩ (ratio 0.06367), 12 dB attenuation |
 | 4, 5  | —          | not connected    | reset at boot (input off, pull-up) and held in deep sleep |
 | 6     | SIDE       | in, pull-up      | read once at boot: high (open) = LH/master, low (bridged) = RH/slave |
