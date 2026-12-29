@@ -83,8 +83,6 @@ class WinkLink(private val context: Context, private val events: Events) {
     fun whenReady(done: () -> Unit) = queue(Op.Ready(done))
 
     val canUpdate get() = updateChar != null
-    /** Firmware 0.3.0 and later: compressed images and writes without an answer. */
-    val fastUpdate get() = (updateChar?.properties ?: 0) and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0
     val maxWrite get() = minOf(mtu - 3, 512)
 
     /** Ask for a short connection interval and the 2 Mbit/s radio mode (firmware update). */

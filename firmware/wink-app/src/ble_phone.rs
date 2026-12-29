@@ -136,8 +136,8 @@ pub fn start(events: SyncSender<Event>, side: Side) -> anyhow::Result<Phone> {
 
     let update = service.lock().create_characteristic(
         UPDATE_UUID,
-        // Writes without a response are for the image data. Their presence tells
-        // the app that compressed images work too (0.3.0 and later).
+        // Writes without a response are for the image data. The app
+        // uses them from version 0.3.0 on.
         NimbleProperties::WRITE | NimbleProperties::WRITE_NO_RSP | NimbleProperties::WRITE_ENC,
     );
     let update_events = events.clone();

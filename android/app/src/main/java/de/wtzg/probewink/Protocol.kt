@@ -72,6 +72,15 @@ object Protocol {
 
     fun batteryVolts(rail: String): String? = rail.toDoubleOrNull()?.let { "%.1f".format(java.util.Locale.ROOT, it + DIODE_DROP_V) }
 
+    /**
+     * Firmware 0.3.0 and later takes compressed images and writes without an answer. Asked by
+     * version: the characteristic's properties may come from Android's cache of older firmware.
+     */
+    fun fastUpdate(version: String): Boolean {
+        val v = version.split(".").map { it.toIntOrNull() ?: return false }
+        return v.size == 3 && (v[0] > 0 || v[1] >= 3)
+    }
+
     fun driveLock(on: Boolean) = if (on) "DRIVELOCK ON" else "DRIVELOCK OFF"
 }
 

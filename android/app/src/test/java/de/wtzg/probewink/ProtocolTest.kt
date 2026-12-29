@@ -167,4 +167,9 @@ class ProtocolTest {
         assertEquals(null, Protocol.batteryVolts("x"))
         assertEquals("TRAVEL 3000", Protocol.travel(9999))
     }
+
+    @Test fun fastUpdateFromVersion030() {
+        for (v in listOf("0.3.0", "0.4.1", "0.10.0", "1.0.0")) assertTrue(v, Protocol.fastUpdate(v))
+        for (v in listOf("0.2.2", "0.0.9", "", "?", "0.3")) assertTrue(v, !Protocol.fastUpdate(v))
+    }
 }

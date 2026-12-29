@@ -3,6 +3,7 @@ package de.wtzg.probewink
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 
 /**
  * Sends a firmware file to one module and checks that the module comes back running it.
@@ -21,6 +22,8 @@ class Updater(private val context: Context, private val fw: Firmware, private va
     private var over = false
     private var transfer = fw.Transfer(compressed = false)
     private var writes = 0
+    private var fast = false
+    private var startedAt = 0L
     private val silence = Runnable { finish(Coupler.Result.FAILED, "The module stopped answering. It keeps its current firmware.") }
 
     fun start(address: String) {
@@ -35,12 +38,14 @@ class Updater(private val context: Context, private val fw: Firmware, private va
             override fun onNotice(notice: Notice) {
                 if (over) return
                 when {
+                    // STATUS sends the version before the build.
+                    notice is Notice.Version && !begun -> fast = Protocol.fastUpdate(notice.version)
                     notice is Notice.Build && !begun -> {
                         if (notice.build == fw.build) return finish(Coupler.Result.OK, "Already runs ${fw.version} (${fw.build})")
                         begun = true
                         this@Updater.link?.fast()
                         watch()
-                        begin(compressed = this@Updater.link?.fastUpdate == true)
+                        begin(compressed = fast)
                     }
                     notice is Notice.Ota && notice.status == "ready" -> send(0)
                     notice is Notice.Ota && notice.status == "done" -> {
@@ -69,6 +74,8 @@ class Updater(private val context: Context, private val fw: Firmware, private va
 
     private fun begin(compressed: Boolean) {
         transfer = fw.Transfer(compressed)
+        startedAt = SystemClock.elapsedRealtime()
+        Store.log("update: sending ${transfer.size} bytes, ${if (compressed) "compressed" else "plain"}, ${link?.maxWrite} per write")
         link?.writeUpdate(transfer.begin()) { if (!it) refused() }
     }
 
@@ -77,6 +84,7 @@ class Updater(private val context: Context, private val fw: Firmware, private va
         val l = link ?: return
         watch()
         if (offset >= transfer.size) {
+            Store.log("update: sent in ${(SystemClock.elapsedRealtime() - startedAt) / 1000} s")
             ui.onProgress(Coupler.Result.RUNNING, "Checking the firmware on the module…")
             l.writeUpdate(transfer.end()) { if (!it) refused() }
             return
@@ -84,7 +92,7 @@ class Updater(private val context: Context, private val fw: Firmware, private va
         val chunk = transfer.data(offset, l.maxWrite)
         val next = offset + chunk.size - 5
         // Every fifth write waits for the module, so it is never flooded.
-        val ack = !l.fastUpdate || ++writes % 5 == 0 || next >= transfer.size
+        val ack = !fast || ++writes % 5 == 0 || next >= transfer.size
         l.writeUpdate(chunk, ack) { ok ->
             if (!ok) return@writeUpdate refused()
             val percent = (next * 100L / transfer.size).toInt()
