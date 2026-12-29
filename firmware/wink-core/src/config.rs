@@ -24,6 +24,11 @@ pub struct Timing {
     /// Rest after an alternation run (finished or stopped); ALT is refused
     /// during it.
     pub rest_ms: u32,
+    /// Both modules switch this long after the decision; the slave gets a
+    /// countdown to that moment (see `safety`). At most 255.
+    pub sync_lead_ms: u32,
+    /// Interval of the countdown frames.
+    pub sync_interval_ms: u32,
     /// Master sends a heartbeat this often while the RH relay should be on.
     pub heartbeat_interval_ms: u32,
     /// Slave drops its relay if no heartbeat arrived for this long.
@@ -49,7 +54,9 @@ pub const TIMING: Timing = Timing {
     alt_max_s: 10,
     alt_default_s: 8,
     rest_ms: 20_000,
-    heartbeat_interval_ms: 200,
+    sync_lead_ms: 100,
+    sync_interval_ms: 10,
+    heartbeat_interval_ms: 100,
     heartbeat_timeout_ms: 1_000,
     off_repeats: 3,
     relay_max_on_ms: 12_000,
@@ -222,6 +229,8 @@ pub enum ConfigError {
     PeriodTooLong,
     /// The heartbeat timeout must be several heartbeat intervals long.
     HeartbeatTooTight,
+    /// Sync lead does not fit its frame field, the phases, or a few frames.
+    SyncLead,
     /// The default alternation is longer than the cap.
     AltDefaultOverCap,
     /// Remote timing inconsistent (merge window must be shorter than the gap).
@@ -257,6 +266,13 @@ impl Timing {
         }
         if self.heartbeat_timeout_ms < 3 * self.heartbeat_interval_ms {
             return Err(ConfigError::HeartbeatTooTight);
+        }
+        if self.sync_lead_ms > 255
+            || self.sync_interval_ms == 0
+            || self.sync_lead_ms < 3 * self.sync_interval_ms
+            || self.sync_lead_ms >= self.alt_period_ms() / 2
+        {
+            return Err(ConfigError::SyncLead);
         }
         if self.alt_default_s > self.alt_max_s {
             return Err(ConfigError::AltDefaultOverCap);
@@ -315,8 +331,16 @@ mod tests {
             Err(ConfigError::PeriodTooLong)
         );
         assert_eq!(
-            Timing { heartbeat_timeout_ms: 500, ..TIMING }.check(),
+            Timing { heartbeat_timeout_ms: 250, ..TIMING }.check(),
             Err(ConfigError::HeartbeatTooTight)
+        );
+        assert_eq!(
+            Timing { sync_lead_ms: 256, ..TIMING }.check(),
+            Err(ConfigError::SyncLead)
+        );
+        assert_eq!(
+            Timing { sync_lead_ms: 20, ..TIMING }.check(),
+            Err(ConfigError::SyncLead)
         );
         assert_eq!(
             Timing { alt_default_s: 11, ..TIMING }.check(),

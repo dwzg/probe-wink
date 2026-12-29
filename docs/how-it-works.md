@@ -108,7 +108,7 @@ The firmware values (`firmware/wink-core/src/config.rs`):
 | Rest              | 20 s after every alternation; `ALT` is refused during it, winks still work |
 
 An alternation always ends on a phase boundary, so the last lamp has finished
-its travel. STOP is the exception: it drops all relays at once, even
+its travel. STOP is the exception: it drops all relays within 0.1 s, even
 mid-travel, and a lamp may then stop part-way.
 
 ## Two modules, one system
@@ -124,7 +124,9 @@ at boot: open = LH (master), bridged = RH (slave).
 - The link is ESP-NOW, Espressif's direct radio link. Frames are broadcast and
   carry a truncated HMAC-SHA256 with a shared key, plus an epoch and sequence
   number against replays. Details: [firmware/README.md](../firmware/README.md#esp-now-authentication).
-- While the RH relay should be on, the master sends a heartbeat every 200 ms.
+- Before a change, the master announces the moment 100 ms ahead in about ten frames, so both
+  relays switch together even if some frames get lost.
+- While the RH relay should be on, the master sends a heartbeat every 100 ms.
   The RH module drops its relay if 1 s passes without one. Losing the link, or
   the master, therefore ends a wink on the RH side within about a second.
 

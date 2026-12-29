@@ -59,7 +59,7 @@ stays silent and the LH module refuses commands that need the RH module
 All commands from `firmware/`.
 
 ```sh
-# host unit tests of the logic (99 tests)
+# host unit tests of the logic (103 tests)
 cargo test -p wink-core --target x86_64-unknown-linux-gnu
 
 # firmware (default target riscv32imc-esp-espidf from .cargo/config.toml)
@@ -194,7 +194,9 @@ wink longer than the on-time limit).
 | `alt_max_s`             | 10         | `ALT n` is clamped to this                                |
 | `alt_default_s`         | 8          | remote long press and bare `ALT`                          |
 | `rest_ms`               | 20 000     | ALT refused this long after a run ends or is stopped      |
-| `heartbeat_interval_ms` | 200        | master → slave relay frames while RH is on                |
+| `sync_lead_ms`          | 100        | both relays switch this long after the decision, at the same moment |
+| `sync_interval_ms`      | 10         | countdown frames to the slave before RH changes           |
+| `heartbeat_interval_ms` | 100        | master → slave relay frames while RH is on                |
 | `heartbeat_timeout_ms`  | 1 000      | slave drops its relay without a frame for this long       |
 | `off_repeats`           | 3          | extra "off" frames after RH goes off                      |
 | `relay_max_on_ms`       | 12 000     | per-module backstop, whatever the commands say            |
@@ -284,6 +286,16 @@ the pin(s) reading HIGH (dead line); both HIGH (switch unpowered, key out) →
 arm both; both LOW (both lines live, should not happen) → 60 s timer wake. The relay pin is held low through
 sleep (`gpio_hold_en` + `gpio_deep_sleep_hold_en`) on top of the gate
 pull-down.
+
+**Switching together.** The master does not tell the slave "switch now": a lost
+frame would make RH late by a heartbeat interval. It delays every change by
+100 ms and announces it in about ten countdown frames, each saying how many
+milliseconds are left. The slave switches at the earliest moment any of them
+gives, the master at the end of its own countdown. In a simulated link with a
+third of the frames lost and up to 15 ms delay, the sides stay within 15 ms
+(`wink-core/src/safety.rs`); not yet measured on the modules. STOP takes the
+same 100 ms. Firmware before 0.2.2 ignores the countdown and switches at the
+first frame, so update both modules.
 
 **Watchdog.** The task watchdog (5 s, panic → reboot) watches the control
 loop on both modules; the idle task is watched too.

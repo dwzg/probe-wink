@@ -57,8 +57,10 @@ pub enum SupplyState {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Message {
-    /// Master → slave: RH relay on/off. Repeated as the heartbeat.
-    Relay { on: bool },
+    /// Master → slave: RH relay on/off, `in_ms` from now (0 = now). Repeated as
+    /// a countdown before a change and as the heartbeat. Firmware before 0.2.2
+    /// sends 0 and ignores the field.
+    Relay { on: bool, in_ms: u8 },
     /// Master → slave: still awake (keeps the slave's awake timer going).
     Ping,
     /// Master → slave: going to deep sleep now; follow.
@@ -97,7 +99,7 @@ fn mac(key: &Key, body: &[u8]) -> HmacSha256 {
 
 fn encode_msg(msg: Message) -> (u8, [u8; 4]) {
     match msg {
-        Message::Relay { on } => (1, [on as u8, 0, 0, 0]),
+        Message::Relay { on, in_ms } => (1, [on as u8, in_ms, 0, 0]),
         Message::Ping => (2, [0; 4]),
         Message::Sleep => (3, [0; 4]),
         Message::Status { relay_on, limit_tripped, supply } => {
@@ -114,7 +116,7 @@ fn decode_msg(kind: u8, p: [u8; 4]) -> Option<Message> {
         _ => None,
     };
     Some(match kind {
-        1 => Message::Relay { on: flag(p[0])? },
+        1 => Message::Relay { on: flag(p[0])?, in_ms: p[1] },
         2 => Message::Ping,
         3 => Message::Sleep,
         4 => Message::Status {
@@ -341,8 +343,8 @@ mod tests {
     #[test]
     fn roundtrip_all_messages() {
         let msgs = [
-            (Role::Master, Message::Relay { on: true }),
-            (Role::Master, Message::Relay { on: false }),
+            (Role::Master, Message::Relay { on: true, in_ms: 100 }),
+            (Role::Master, Message::Relay { on: false, in_ms: 0 }),
             (Role::Master, Message::Ping),
             (Role::Master, Message::Sleep),
             (
@@ -360,13 +362,13 @@ mod tests {
 
     #[test]
     fn wrong_key_rejected() {
-        let f = encode(&KEY, h(Role::Master, 1, 1), Message::Relay { on: true });
+        let f = encode(&KEY, h(Role::Master, 1, 1), Message::Relay { on: true, in_ms: 0 });
         assert_eq!(decode(&OTHER, &f), Err(DecodeError::BadTag));
     }
 
     #[test]
     fn any_bit_flip_rejected() {
-        let f = encode(&KEY, h(Role::Master, 1, 1), Message::Relay { on: false });
+        let f = encode(&KEY, h(Role::Master, 1, 1), Message::Relay { on: false, in_ms: 0 });
         for byte in 3..FRAME_LEN {
             for bit in 0..8 {
                 let mut g = f;
@@ -392,7 +394,7 @@ mod tests {
     #[test]
     fn role_spoofing_rejected() {
         // A validly signed frame claiming the slave sent a relay command.
-        let f = encode(&KEY, h(Role::Slave, 1, 1), Message::Relay { on: true });
+        let f = encode(&KEY, h(Role::Slave, 1, 1), Message::Relay { on: true, in_ms: 0 });
         assert_eq!(decode(&KEY, &f), Err(DecodeError::Sender));
         let f = encode(&KEY, h(Role::Master, 1, 1), Message::StaleEpoch { last_epoch: 9 });
         assert_eq!(decode(&KEY, &f), Err(DecodeError::Sender));
@@ -452,7 +454,7 @@ mod tests {
         let mut rx = ReplayGuard::from_persisted(0);
         let mut recorded = Vec::new();
         for i in 0..5 {
-            let f = encode(&KEY, tx.next(), Message::Relay { on: i % 2 == 0 });
+            let f = encode(&KEY, tx.next(), Message::Relay { on: i % 2 == 0, in_ms: 0 });
             recorded.push(f);
             let (hd, _) = decode(&KEY, &f).unwrap();
             assert_ne!(rx.check(hd.epoch, hd.seq), Freshness::Stale);

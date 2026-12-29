@@ -12,7 +12,7 @@ use wink_core::config::{REMOTE_TIMING, SUPPLY, TIMING};
 use wink_core::controller::{Controller, Reject, Status};
 use wink_core::proto::{self, Message, ReplayGuard, Role, SupplyState};
 use wink_core::remote::{pattern_command, Edge, PressDecoder};
-use wink_core::safety::{HeartbeatSender, OnTimeLimiter};
+use wink_core::safety::{OnTimeLimiter, RelaySync};
 use wink_core::voltage::{Fault, SupplyGuard, engine_running};
 use wink_core::Millis;
 
@@ -29,8 +29,8 @@ use crate::{millis, sleep, Event};
 
 /// Forget a slave supply fault if no status arrived for this long.
 const SLAVE_STATUS_TTL_MS: Millis = 12_000;
-/// Loop period.
-const TICK: Duration = Duration::from_millis(20);
+/// Longest pause of the loop; shorter when a relay change is due.
+const TICK_MS: Millis = 20;
 
 pub struct Master {
     pub board: Board,
@@ -45,7 +45,7 @@ struct State {
     ctl: Controller,
     lh_limit: OnTimeLimiter,
     supply: SupplyGuard,
-    hb: HeartbeatSender,
+    sync: RelaySync,
     decoder: PressDecoder,
     awake: AwakeTimer,
     slave_rx: ReplayGuard,
@@ -69,7 +69,7 @@ impl Master {
             ctl: Controller::new(TIMING),
             lh_limit: OnTimeLimiter::new(TIMING.relay_max_on_ms),
             supply: SupplyGuard::new(SUPPLY),
-            hb: HeartbeatSender::new(&TIMING),
+            sync: RelaySync::new(&TIMING),
             decoder: PressDecoder::new(REMOTE_TIMING),
             awake: AwakeTimer::new(now, TIMING.awake_window_ms),
             // Slave frames: in-memory replay protection only (see README).
@@ -88,7 +88,7 @@ impl Master {
         loop {
             let _ = wdt.feed();
 
-            match self.events.recv_timeout(TICK) {
+            match self.events.recv_timeout(Duration::from_millis(st.sync.wait(millis(), TICK_MS))) {
                 Ok(ev) => {
                     self.handle(&mut st, ev);
                     while let Ok(ev) = self.events.try_recv() {
@@ -125,8 +125,9 @@ impl Master {
             let fault = st.supply.fault().or(st.slave_fault.map(|f| f.0));
             st.ctl.set_inhibit(now, fault);
 
-            // Relays: controller → supply gate → on-time limit → pin.
+            // Relays: controller → common switching moment → supply gate → on-time limit → pin.
             let want = st.ctl.tick(now);
+            let want = st.sync.poll(now, want);
             let lh = want.lh && st.supply.permits(now, self.board.relay_on());
             let lh = st.lh_limit.apply(now, lh);
             if want.lh && !lh && st.lh_limit.tripped() {
@@ -137,9 +138,9 @@ impl Master {
             // Own relay only; the RH module shows its own.
             self.board.set_led(lh || blink);
 
-            // RH relay frames (heartbeat while on) and keep-alive pings.
-            if let Some(on) = st.hb.poll(now, want.rh) {
-                self.link.send(Message::Relay { on });
+            // RH relay frames (countdown, then heartbeat while on) and keep-alive pings.
+            if let Some((on, in_ms)) = st.sync.frame(now) {
+                self.link.send(Message::Relay { on, in_ms });
             }
             if now.saturating_sub(st.last_ping) >= TIMING.ping_interval_ms as Millis {
                 st.last_ping = now;
@@ -311,7 +312,7 @@ impl Master {
         self.board.set_relay(false);
         self.phone.set_state(Status::Asleep.as_str());
         for _ in 0..3 {
-            self.link.send(Message::Relay { on: false });
+            self.link.send(Message::Relay { on: false, in_ms: 0 });
             self.link.send(Message::Sleep);
             std::thread::sleep(Duration::from_millis(30));
         }

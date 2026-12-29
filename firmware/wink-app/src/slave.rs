@@ -23,7 +23,8 @@ use crate::ota::{self, Ota};
 use crate::pairing::SwitchWatch;
 use crate::{millis, sleep, Event};
 
-const TICK: Duration = Duration::from_millis(20);
+/// Longest pause of the loop; shorter when a relay change is due.
+const TICK_MS: Millis = 20;
 /// At most one StaleEpoch reply per this interval.
 const STALE_REPLY_MS: Millis = 1000;
 
@@ -53,7 +54,7 @@ impl Slave {
             let _ = wdt.feed();
 
             let mut frames = Vec::new();
-            match self.events.recv_timeout(TICK) {
+            match self.events.recv_timeout(Duration::from_millis(hb.wait(millis(), TICK_MS))) {
                 Ok(ev) => {
                     frames.push(ev);
                     while let Ok(ev) = self.events.try_recv() {
@@ -116,7 +117,7 @@ impl Slave {
                 }
                 awake.activity(now);
                 match msg {
-                    Message::Relay { on } => hb.on_frame(now, on),
+                    Message::Relay { on, in_ms } => hb.on_frame(now, on, in_ms),
                     Message::Ping => status_requested = true,
                     Message::Sleep => sleep_requested = true,
                     _ => {}
