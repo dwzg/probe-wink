@@ -122,6 +122,11 @@ impl Controller {
         self.t.travel_ms = ms;
     }
 
+    /// Set the pause at the far end. Applies from the next wink.
+    pub fn set_hold_ms(&mut self, ms: u32) {
+        self.t.dwell_ms = ms;
+    }
+
     /// Apply a command. On success the new mode is in effect immediately.
     pub fn command(&mut self, now: Millis, cmd: Command) -> Result<(), Reject> {
         self.advance(now);
@@ -155,7 +160,7 @@ impl Controller {
                 self.mode = Mode::Alt { start: now, period, phases };
                 Ok(())
             }
-            Command::PairRemote | Command::ForgetRemote | Command::Status | Command::DriveLock(_) | Command::Travel(_) | Command::Uncouple => {
+            Command::PairRemote | Command::ForgetRemote | Command::Status | Command::DriveLock(_) | Command::Travel(_) | Command::Hold(_) | Command::Uncouple => {
                 Err(Reject::NotMine)
             }
         }
@@ -297,6 +302,17 @@ mod tests {
         assert_eq!(c.tick(2000), Relays::OFF);
         c.command(3000, Command::Alt { secs: 8 }).unwrap();
         assert_eq!(c.alt_end(), Some(3000 + 4 * 1950));
+    }
+
+    #[test]
+    fn wink_hold_can_be_set() {
+        for (hold, until) in [(0, 800), (5000, 5800)] {
+            let mut c = c();
+            c.set_hold_ms(hold);
+            c.command(0, Command::Wink(Side::Left)).unwrap();
+            assert_eq!(c.tick(until - 1), L);
+            assert_eq!(c.tick(until), Relays::OFF);
+        }
     }
 
     #[test]

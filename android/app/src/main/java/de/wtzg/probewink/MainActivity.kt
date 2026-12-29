@@ -109,7 +109,7 @@ class MainActivity : Activity() {
             text = r
         }
         findViewById<TextView>(R.id.lh_status).text = when {
-            link == Link.CONNECTED -> listOfNotNull("Connected", Store.lhVolts?.let { "$it V" }).joinToString("\n")
+            link == Link.CONNECTED -> listOfNotNull("Connected", Store.lhVolts?.let(Protocol::batteryVolts)?.let { "$it V" }).joinToString("\n")
             lastSeen() != null -> "Seen ${lastSeen()}"
             else -> "Not reached yet"
         }
@@ -122,7 +122,7 @@ class MainActivity : Activity() {
             Store.rhSeen == false -> "Not answering"
             Store.rhSeen == true -> listOfNotNull(
                 Store.rhLink?.let { if (it < 80) "Weak link ($it %)" else "Link $it %" } ?: "In range",
-                Store.rhVolts?.let { "$it V" },
+                Store.rhVolts?.let(Protocol::batteryVolts)?.let { "$it V" },
                 "Firmware differs".takeIf { Store.rhVersion != null && Store.version != null && Store.rhVersion != Store.version },
             ).joinToString("\n")
             else -> "Coupled"

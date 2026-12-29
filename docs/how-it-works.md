@@ -102,7 +102,7 @@ The firmware values (`firmware/wink-core/src/config.rs`):
 | Setting           | Value                                     |
 |-------------------|-------------------------------------------|
 | T (`travel_ms`)   | 800 ms until set in the app (300–3000 ms) |
-| Wink hold         | T + 500 ms dwell                          |
+| Wink hold         | T + 500 ms (pause set in the app, 0–5 s)  |
 | Half-period P     | max(1200 ms, ⌈1.3 × T⌉)                   |
 | Alternation       | `ALT n` runs ⌊n · 1000 / P⌋ whole phases (at least one), LH first; n is capped at 10 s |
 | Rest              | 20 s after every alternation; `ALT` is refused during it, winks still work |

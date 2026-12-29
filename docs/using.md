@@ -36,7 +36,8 @@ Written as text to the command characteristic `7a1e0002-…`, case-insensitive:
 | `ALT n`         | alternate for n seconds (capped at 10; bare `ALT` = 8)   |
 | `STOP`          | all relays off at once, even mid-travel                  |
 | `TRAVEL ms`     | set the lamp travel time, 300 to 3000 ms (stored; 800 by default) |
-| `STATUS`        | the module re-sends its state, remote link, firmware version, drive lock, travel time, why it last started, and both modules' status |
+| `HOLD ms`       | set the pause at the far end of a wink, 0 to 5000 ms (stored; 500 by default) |
+| `STATUS`        | the module re-sends its state, remote link, firmware version, drive lock, travel time, wink pause, why it last started, and both modules' status |
 | `PAIR REMOTE`   | scan 30 s for a BLE remote and bond with it              |
 | `FORGET REMOTE` | forget the stored remote                                 |
 | `DRIVELOCK ON`  | refuse winks and alternate while the engine runs (stored; off by default) |
@@ -93,8 +94,9 @@ The state characteristic `7a1e0003-…` (read, notify) reports:
 
 Status of the modules, sent when it changes (every 3 s at most); `?` = unknown:
 
-- `lh: 12.6`: supply voltage at the LH module.
-- `rh: 12.5 0.3.0 97`: supply voltage and firmware of the RH module, and how many of
+- `lh: 11.8`: voltage in the LH module, behind its input diode: about 0.9 V less than
+  at the battery. The app adds that back; the limits below apply to this value.
+- `rh: 11.8 0.4.0 97`: the same voltage and firmware of the RH module, and how many of
   the last 20 pings it answered, in percent. `rh: silent`: it does not answer.
 
 Replies to commands:

@@ -13,6 +13,7 @@
 //! | `PAIR REMOTE`    | scan for a BLE HID remote and bond with it         |
 //! | `FORGET REMOTE`  | delete the stored remote                           |
 //! | `TRAVEL ms`      | set the lamp travel time, 300 to 3000              |
+//! | `HOLD ms`        | set the pause at the far end of a wink, 0 to 5000  |
 //! | `STATUS`         | re-send the current state on the notify channel    |
 
 /// Which lamp(s) a wink applies to.
@@ -52,6 +53,8 @@ pub enum Command {
     DriveLock(bool),
     /// Lamp travel time in ms (stored on the module).
     Travel(u32),
+    /// Pause at the far end of a wink in ms (stored on the module).
+    Hold(u32),
     /// Erase the link key (the modules stop talking until coupled again).
     Uncouple,
 }
@@ -141,8 +144,12 @@ pub fn parse(input: &[u8], alt_default_s: u32) -> Result<Command, ParseError> {
             Some(ms) if crate::config::TRAVEL_RANGE_MS.contains(&ms) => Ok(Command::Travel(ms)),
             _ => Err(ParseError::BadArgument),
         },
+        ("HOLD", Some(n)) => match parse_u32(n) {
+            Some(ms) if crate::config::HOLD_RANGE_MS.contains(&ms) => Ok(Command::Hold(ms)),
+            _ => Err(ParseError::BadArgument),
+        },
         ("UNCOUPLE", None) => Ok(Command::Uncouple),
-        ("STOP" | "STATUS" | "PAIR" | "FORGET" | "DRIVELOCK" | "TRAVEL" | "UNCOUPLE", _) => Err(ParseError::BadArgument),
+        ("STOP" | "STATUS" | "PAIR" | "FORGET" | "DRIVELOCK" | "TRAVEL" | "HOLD" | "UNCOUPLE", _) => Err(ParseError::BadArgument),
         _ => Err(ParseError::Unknown),
     }
 }
@@ -233,6 +240,11 @@ mod tests {
         assert_eq!(p("TRAVEL 1200"), Ok(Command::Travel(1200)));
         assert_eq!(p("travel 300"), Ok(Command::Travel(300)));
         for bad in ["TRAVEL", "TRAVEL 299", "TRAVEL 3001", "TRAVEL -5", "TRAVEL 1 2"] {
+            assert_eq!(p(bad), Err(ParseError::BadArgument));
+        }
+        assert_eq!(p("hold 0"), Ok(Command::Hold(0)));
+        assert_eq!(p("HOLD 5000"), Ok(Command::Hold(5000)));
+        for bad in ["HOLD", "HOLD 5001", "HOLD -1", "HOLD x", "HOLD 1 2"] {
             assert_eq!(p(bad), Err(ParseError::BadArgument));
         }
         assert_eq!(p("HONK"), Err(ParseError::Unknown));

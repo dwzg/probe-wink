@@ -71,13 +71,15 @@ object Store {
     val version: String? get() = prefs.getString("version", null)
     val lastReply: String? get() = prefs.getString("reply", null)
     val problem: String? get() = prefs.getString("problem", null)
-    /** Supply voltages, RH firmware and link quality as last reported; null = unknown. */
+    /** Voltages behind the input diodes, RH firmware and link quality as last reported; null = unknown. */
     val lhVolts: String? get() = prefs.getString("lh_volts", null)
     val rhVolts: String? get() = prefs.getString("rh_volts", null)
     val rhVersion: String? get() = prefs.getString("rh_version", null)
     val rhLink: Int? get() = prefs.getInt("rh_link", -1).takeIf { it >= 0 }
     /** Lamp travel time stored on the module, ms. */
     val travelMs: Int? get() = prefs.getInt("travel_ms", 0).takeIf { it > 0 }
+    /** Pause at the far end of a wink stored on the module, ms. */
+    val holdMs: Int? get() = prefs.getInt("hold_ms", -1).takeIf { it >= 0 }
     /** Drive lock as last reported by the module; null = not known yet. */
     val driveLock: Boolean? get() = if (prefs.contains("drive_lock")) prefs.getBoolean("drive_lock", false) else null
     /** Coupling as last reported by the LH module: null = unknown, "" = not coupled, else fingerprint. */
@@ -120,6 +122,7 @@ object Store {
                 // Keep the last known version while RH is silent.
                 if (n.version != null) putString("rh_version", n.version)
             }
+            is Notice.Hold -> edit { putInt("hold_ms", n.ms) }
             is Notice.Travel -> edit { putInt("travel_ms", n.ms) }
             is Notice.Boot, is Notice.SideIs, is Notice.Build, is Notice.Ota, is Notice.Unknown -> Unit
         }

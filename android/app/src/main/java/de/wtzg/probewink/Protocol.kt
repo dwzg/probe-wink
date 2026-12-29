@@ -9,7 +9,7 @@ import java.util.UUID
  * - Command characteristic: write (with response), ASCII text, at most 32 bytes.
  * - State characteristic: read + notify, ASCII text: a state word, or
  *   `error: <reason>` (`error: resting <s>`), `remote: <status>`, `version: <x.y.z>`,
- *   `lh: <V>`, `rh: <V> <version> <link %>` (`?` = unknown) or `rh: silent`, `travel: <ms>`, `boot: <reason>`,
+ *   `lh: <V>`, `rh: <V> <version> <link %>` (`?` = unknown) or `rh: silent`, `travel: <ms>`, `hold: <ms>`, `boot: <reason>`,
  *   `build: <8 hex>`, `ota: ready|done`, `drivelock: on|off`, `side: lh|rh`, `link: coupled <fp> [rh-ok|rh-silent]` / `link: not coupled`.
  * - Key characteristic: write 32 bytes to couple (both modules get the same key).
  * - Update characteristic: firmware update, see [Firmware] and firmware/wink-app/src/ota.rs.
@@ -59,6 +59,19 @@ object Protocol {
 
     fun travel(ms: Int) = "TRAVEL ${ms.coerceIn(TRAVEL_MIN, TRAVEL_MAX)}"
 
+    /** Pause at the far end of a wink, ms (config.rs: HOLD_RANGE_MS). */
+    const val HOLD_MAX = 5000
+
+    fun hold(ms: Int) = "HOLD ${ms.coerceIn(0, HOLD_MAX)}"
+
+    /**
+     * The modules measure behind their reverse-polarity diode. This is roughly what it drops
+     * (12.7 V at the input read as 11.8 V), so that the app shows the battery voltage.
+     */
+    private const val DIODE_DROP_V = 0.9
+
+    fun batteryVolts(rail: String): String? = rail.toDoubleOrNull()?.let { "%.1f".format(java.util.Locale.ROOT, it + DIODE_DROP_V) }
+
     fun driveLock(on: Boolean) = if (on) "DRIVELOCK ON" else "DRIVELOCK OFF"
 }
 
@@ -87,11 +100,12 @@ sealed interface Notice {
     data class Build(val build: String) : Notice
     /** Firmware update: `ready` (send the image) or `done` (restarting into it). */
     data class Ota(val status: String) : Notice
-    /** Supply voltage at the LH module; null = unknown. */
+    /** Voltage behind the input diode of the LH module; null = unknown. */
     data class LhInfo(val volts: String?) : Notice
     /** The RH module as the LH module sees it. Null = unknown (its firmware is older than 0.3.0, or just started). */
     data class RhInfo(val reachable: Boolean, val volts: String? = null, val version: String? = null, val linkPercent: Int? = null) : Notice
     data class Travel(val ms: Int) : Notice
+    data class Hold(val ms: Int) : Notice
     /** Why the module last started. */
     data class Boot(val reason: String) : Notice
     data class DriveLock(val on: Boolean) : Notice
@@ -126,6 +140,7 @@ fun parseNotice(raw: String): Notice {
             Notice.RhInfo(true, p.getOrNull(0)?.known(), p.getOrNull(1)?.known(), p.getOrNull(2)?.toIntOrNull())
         }
         t.startsWith("travel:") -> t.removePrefix("travel:").trim().toIntOrNull()?.let { Notice.Travel(it) } ?: Notice.Unknown(t)
+        t.startsWith("hold:") -> t.removePrefix("hold:").trim().toIntOrNull()?.let { Notice.Hold(it) } ?: Notice.Unknown(t)
         t.startsWith("boot:") -> Notice.Boot(t.removePrefix("boot:").trim())
         t == "drivelock: on" -> Notice.DriveLock(true)
         t == "drivelock: off" -> Notice.DriveLock(false)

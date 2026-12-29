@@ -192,7 +192,7 @@ wink longer than the on-time limit).
 | Constant                | Value      | Meaning                                                   |
 |-------------------------|------------|-----------------------------------------------------------|
 | `travel_ms` (T)         | **800**    | default; the phone can set it (`TRAVEL`, stored on the module). Placeholder, measure on the car ([docs/testing.md](../docs/testing.md#measure-on-the-car-first))                 |
-| `dwell_ms`              | 500        | wink hold = T + dwell                                     |
+| `dwell_ms`              | 500        | wink hold = T + dwell; default, the phone can set it (`HOLD`)                                     |
 | `alt_period_cfg_ms`     | 1200       | alternation half-period P; effective P = max(this, ⌈1.3·T⌉) |
 | `alt_max_s`             | 10         | `ALT n` is clamped to this                                |
 | `alt_default_s`         | 8          | remote long press and bare `ALT`                          |

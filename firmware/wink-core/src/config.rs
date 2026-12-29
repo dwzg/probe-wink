@@ -239,6 +239,8 @@ pub enum ConfigError {
 
 /// Travel times the phone may set (`TRAVEL`), ms.
 pub const TRAVEL_RANGE_MS: core::ops::RangeInclusive<u32> = 300..=3_000;
+/// Pauses at the far end of a wink the phone may set (`HOLD`), ms.
+pub const HOLD_RANGE_MS: core::ops::RangeInclusive<u32> = 0..=5_000;
 /// The slave counts as unreachable without a status for this long (over three pings).
 pub const RH_TTL_MS: u32 = 3_500;
 /// After a timer wake (both sense lines live) stay up only this long unless
@@ -329,9 +331,11 @@ mod tests {
     }
 
     #[test]
-    fn every_allowed_travel_time_is_safe() {
+    fn every_allowed_setting_is_safe() {
         for travel_ms in TRAVEL_RANGE_MS {
-            assert_eq!(Timing { travel_ms, ..TIMING }.check(), Ok(()), "{travel_ms}");
+            for dwell_ms in HOLD_RANGE_MS.step_by(100) {
+                assert_eq!(Timing { travel_ms, dwell_ms, ..TIMING }.check(), Ok(()), "{travel_ms} {dwell_ms}");
+            }
         }
     }
 

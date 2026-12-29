@@ -112,11 +112,23 @@ class SettingsActivity : Activity() {
                 .setNegativeButton("Cancel", null)
                 .show()
         }
+        val hold = Store.holdMs
+        UiKit.row(card, R.drawable.ic_wink_both, "Wink time",
+            hold?.let { "%.1f s at the far end before a headlamp returns.".format(it / 1000f) }
+                ?: "Connect once to read it. Needs module firmware 0.4.0.",
+            chevron = hold != null, onClick = if (hold == null) null else ({
+                chooseTime("Wink time", "How long a headlamp stays at the far end of a wink before it returns. The travel time comes on top.",
+                    0..Protocol.HOLD_MAX, hold, Protocol::hold)
+            }))
         val travel = Store.travelMs
         UiKit.row(card, R.drawable.ic_swap, "Headlamp travel time",
-            travel?.let { "%.1f s for one way up or down. Sets how long a wink holds and how fast alternate flips.".format(it / 1000f) }
+            travel?.let { "%.1f s for one way up or down. Winks wait for it, and it sets how fast alternate flips.".format(it / 1000f) }
                 ?: "Connect once to read it. Needs module firmware 0.3.0.",
-            chevron = travel != null, onClick = if (travel == null) null else ({ chooseTravel(travel) }))
+            chevron = travel != null, onClick = if (travel == null) null else ({
+                chooseTime("Headlamp travel time",
+                    "Film the headlamps going up and down once and take the slowest way. Too short, and they turn around before they arrive.",
+                    Protocol.TRAVEL_MIN..Protocol.TRAVEL_MAX, travel, Protocol::travel)
+            }))
         val lock = Store.driveLock
         UiKit.switchRow(card, R.drawable.ic_lock, "Drive lock",
             when (lock) {
@@ -142,9 +154,9 @@ class SettingsActivity : Activity() {
         }
     }
 
-    /** 0.3 to 3.0 s in steps of 0.1. */
-    private fun chooseTravel(current: Int) {
-        val steps = (Protocol.TRAVEL_MIN..Protocol.TRAVEL_MAX step 100).toList()
+    /** Choose a time stored on the module, in steps of 0.1 s. */
+    private fun chooseTime(title: String, text: String, range: IntRange, current: Int, command: (Int) -> String) {
+        val steps = (range step 100).toList()
         val picker = NumberPicker(this).apply {
             minValue = 0
             maxValue = steps.size - 1
@@ -153,10 +165,13 @@ class SettingsActivity : Activity() {
             wrapSelectorWheel = false
         }
         AlertDialog.Builder(this)
-            .setTitle("Headlamp travel time")
-            .setMessage("Film the headlamps going up and down once and take the slowest way. Too short, and they turn around before they arrive.")
+            .setTitle(title)
+            .setMessage(text)
             .setView(picker)
-            .setPositiveButton("OK") { _, _ -> WinkService.run(this, Protocol.travel(steps[picker.value])) }
+            .setPositiveButton("OK") { _, _ ->
+                picker.clearFocus() // takes over a value that was typed in
+                WinkService.run(this, command(steps[picker.value]))
+            }
             .setNegativeButton("Cancel", null)
             .show()
     }

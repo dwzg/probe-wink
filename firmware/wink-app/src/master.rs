@@ -95,6 +95,9 @@ impl Master {
         if let Some(ms) = self.store.travel_ms() {
             st.ctl.set_travel_ms(ms);
         }
+        if let Some(ms) = self.store.hold_ms() {
+            st.ctl.set_hold_ms(ms);
+        }
         self.ping(&mut st);
 
         loop {
@@ -244,6 +247,7 @@ impl Master {
                 self.phone.reply(coupling::side_line(Side::Lh));
                 self.phone.reply(sleep::boot_line());
                 self.phone.reply(&format!("travel: {}", st.ctl.timing().travel_ms));
+                self.phone.reply(&format!("hold: {}", st.ctl.timing().dwell_ms));
                 // Send both lines even if they did not change.
                 (st.lh_line, st.rh_line) = Default::default();
                 self.telemetry(st, now);
@@ -273,6 +277,12 @@ impl Master {
                 self.store.set_travel_ms(ms);
                 info!("travel time {ms} ms");
                 self.phone.reply(&format!("travel: {ms}"));
+            }
+            Command::Hold(ms) => {
+                st.ctl.set_hold_ms(ms);
+                self.store.set_hold_ms(ms);
+                info!("wink hold {ms} ms");
+                self.phone.reply(&format!("hold: {ms}"));
             }
             Command::DriveLock(on) => {
                 st.drive_lock = on;

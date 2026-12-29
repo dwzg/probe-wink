@@ -160,6 +160,11 @@ class ProtocolTest {
         assertEquals(Notice.Boot("headlamp switch"), parseNotice("boot: headlamp switch"))
         assertEquals(Notice.Travel(1200), parseNotice("travel: 1200"))
         assertEquals("TRAVEL 300", Protocol.travel(0))
+        assertEquals(Notice.Hold(0), parseNotice("hold: 0"))
+        assertEquals("HOLD 0", Protocol.hold(-1))
+        assertEquals("HOLD 5000", Protocol.hold(9999))
+        assertEquals("12.7", Protocol.batteryVolts("11.8"))
+        assertEquals(null, Protocol.batteryVolts("x"))
         assertEquals("TRAVEL 3000", Protocol.travel(9999))
     }
 }
