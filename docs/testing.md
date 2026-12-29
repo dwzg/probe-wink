@@ -106,8 +106,8 @@ wake, ESP-NOW master/slave).
 ## Untested
 
 Both modules work together on a lab supply at 12.7 V: relays, coupling, updates, sleep
-and waking through the sense lines. Asleep, both together drew
-0.6 mA with firmware 0.4.3 (about 0.4 Ah a month). Nothing has run on the car. The full list is in
+and waking through the sense lines. Asleep, both together draw
+0.6 mA (about 0.4 Ah a month). Nothing has run on the car. The full list is in
 [firmware/README.md](../firmware/README.md#untested); the main open points:
 
 - The module: the sense buffers' switching point (about 1.4–7 V on the line), ADC

@@ -350,9 +350,9 @@ through the sense lines, all on a lab supply at 12.7 V. While awake it draws
 - How closely both relays switch together (only simulated).
 - Deep sleep: that no internal pull is active with
   `CONFIG_ESP_SLEEP_GPIO_ENABLE_INTERNAL_RESISTORS=n`, the timer fallback, the relay
-  hold through sleep. With 0.4.3 both modules together drew 0.6 mA asleep, RH alone
-  0.27 mA; the parts account for roughly 0.1 mA each. Since 0.4.4 Bluetooth, Wi-Fi and
-  the temperature sensor are stopped before deep sleep (`sleep::enter`); not measured yet.
+  hold through sleep. Both modules together draw 0.6 mA asleep, RH alone 0.27 mA; the
+  parts account for roughly 0.1 mA each. Stopping Bluetooth, Wi-Fi and the temperature
+  sensor first (0.4.4 only) raised it to 0.88 mA, for a reason not found.
 - The sense buffers' switching point (about 1.4–7 V) against the real harness.
 - The die temperature against the air in the box (the pull-in model assumes
   the die is at least as warm as the relay).
