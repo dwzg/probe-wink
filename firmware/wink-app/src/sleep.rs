@@ -1,5 +1,9 @@
 //! Deep sleep with GPIO wake on the command sense lines.
 
+use std::sync::mpsc::sync_channel;
+use std::time::Duration;
+
+use esp_idf_svc::hal::task::thread::ThreadSpawnConfiguration;
 use esp_idf_svc::sys;
 use log::{info, warn};
 use wink_core::config::{SENSE_POLARITY, TIMING};
@@ -31,7 +35,59 @@ pub fn boot_line() -> &'static str {
     }
 }
 
-/// Relay off, LED off, arm the wake source and enter deep sleep.
+/// Sleep without waiting for the radios any longer than this. Must stay well
+/// below the task watchdog's 5 s.
+const RADIO_OFF_MS: u64 = 2_500;
+
+/// [`STOPPING`] while the radios are being stopped.
+const STOPPING_MAGIC: u32 = 0x5a1e_e901;
+/// Survives a crash or watchdog reset, not a power loss (then it is random).
+#[link_section = ".rtc_noinit"]
+static mut STOPPING: u32 = 0;
+
+fn stopping() -> u32 {
+    unsafe { core::ptr::read_volatile(&raw const STOPPING) }
+}
+
+fn set_stopping(v: u32) {
+    unsafe { core::ptr::write_volatile(&raw mut STOPPING, v) }
+}
+
+/// Stop Bluetooth and Wi-Fi; ESP-IDF asks for it before deep sleep. This must
+/// never keep the module awake: awake it draws a hundred times what this can
+/// save. So another thread does it, for a limited time, and if it ever crashed
+/// the module it is left out until the next power loss.
+fn stop_radios() {
+    if stopping() == STOPPING_MAGIC {
+        warn!("sleep: stopping the radios crashed before, skipped");
+        return;
+    }
+    set_stopping(STOPPING_MAGIC);
+    let (done, finished) = sync_channel::<()>(1);
+    // Same priority as the control loop, so a busy wait in a driver cannot
+    // keep it from going to sleep.
+    let _ = ThreadSpawnConfiguration { priority: 1, ..Default::default() }.set();
+    let spawned = std::thread::Builder::new().name("radio-off".into()).stack_size(4096).spawn(move || {
+        unsafe {
+            // Ends the connections too, so the phone notices at once.
+            let host = sys::nimble_port_stop();
+            let ctrl = if host == 0 { sys::esp_bt_controller_disable() } else { -1 };
+            let wifi = sys::esp_wifi_stop();
+            info!("sleep: radios off (host {host}, controller {ctrl}, wifi {wifi})");
+        }
+        let _ = done.send(());
+    });
+    match spawned {
+        Ok(_) if finished.recv_timeout(Duration::from_millis(RADIO_OFF_MS)).is_err() => {
+            warn!("sleep: radios still stopping, sleeping anyway")
+        }
+        Ok(_) => {}
+        Err(e) => warn!("sleep: radios not stopped ({e})"),
+    }
+    set_stopping(0);
+}
+
+/// Relay off, LED off, radios off, arm the wake source and enter deep sleep.
 pub fn enter(board: &mut Board) -> ! {
     board.set_relay(false);
     board.set_led(false);
@@ -46,6 +102,10 @@ pub fn enter(board: &mut Board) -> ! {
         if down_pin { "high" } else { "low" },
         if SENSE_POLARITY.is_live(down_pin) { "live" } else { "dead" },
     );
+    // After reading the pins: a switch change from here on is an armed line
+    // going live and wakes the module at once.
+    board.stop_temp_sensor();
+    stop_radios();
     // Wake when an armed (dead) line goes live: LOW on rev B/C.
     let wake_high = SENSE_POLARITY.wake_level_high();
 

@@ -5,9 +5,9 @@
 | What                      | Tested how                                              |
 |---------------------------|---------------------------------------------------------|
 | Firmware logic (`wink-core`) | host unit tests (`make test`)                        |
-| Firmware on a chip        | ESP32 DEVKITV1 test bench (below); first module: boot, BLE pairing, update over BLE |
-| Android app               | protocol unit tests and Android lint; not yet run on a phone |
-| PCB                       | ERC, netlist comparison, DRC and layout checks; the first board boots |
+| Firmware on a chip        | ESP32 DEVKITV1 test bench (below); both modules on a lab supply: pairing, coupling, updates over BLE, relays in wink and alternate, sleep and wake |
+| Android app               | protocol unit tests and Android lint; setup, winks and updates from a phone |
+| PCB                       | ERC, netlist comparison, DRC and layout checks; one LH and one RH board run |
 | Housing                   | `enclosure/check.py` measurements on the model; not printed |
 | Module on the car         | nothing yet                                             |
 
@@ -105,20 +105,20 @@ wake, ESP-NOW master/slave).
 
 ## Untested
 
-The first module boots, pairs and updates over BLE. Nothing else has run on the module
-hardware, and nothing on the car. The full list is in
+Both modules work together on a lab supply at 12.7 V: relays, coupling, updates, sleep
+and waking through the sense lines. Asleep, both together drew
+0.6 mA with firmware 0.4.3 (about 0.4 Ah a month). Nothing has run on the car. The full list is in
 [firmware/README.md](../firmware/README.md#untested); the main open points:
 
-- The module: relay drive, sense buffers (switching point about
-  1.4–7 V on the line), ADC calibration and the supply thresholds, sleep
-  current.
+- The module: the sense buffers' switching point (about 1.4–7 V on the line), ADC
+  calibration beyond one reading (11.8 V behind the diode at 12.7 V input), and the supply
+  thresholds.
 - The relay's real pull-in voltage against the temperature model, and the C3's
   die temperature against the air in the box.
 - Which BLE shutter remotes work: advertising 0x1812, pairing with the module,
   report mode, a stable address.
-- BLE peripheral and central at once, Wi-Fi/BLE coexistence on the master,
-  ESP-NOW delivery and timing over the air.
-- Deep-sleep wake through the sense buffers.
+- BLE peripheral and central at once (phone and remote), and how closely both relays
+  switch together over the air.
 - All timing constants against the car (T is a placeholder).
 - Mid-travel behaviour after an early relay release (expected from the circuit,
   not seen).

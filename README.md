@@ -18,10 +18,10 @@ comes from the retractor's own feed; no wires go into the cabin.
 
 | Part              | State                                                   |
 |-------------------|---------------------------------------------------------|
-| PCB (rev C)       | built; the first board boots on the bench; relay, sensing and 12 V supply not yet tested |
+| PCB (rev C)       | built; one LH and one RH board run on a lab supply |
 | Housing (rev C)   | designed and checked on the model; not yet printed      |
-| Firmware          | logic unit-tested on the host; runs on the first module (boot, radio, BLE pairing, update over Bluetooth); relay, sensing and sleep not yet tested |
-| Android app       | built with home-screen widgets; unit tests and lint pass; not yet run on a phone |
+| Firmware          | logic unit-tested on the host; runs on both modules: relays, coupling, updates over Bluetooth, sleep and wake |
+| Android app       | built with home-screen widgets; unit tests and lint pass; in use on a phone |
 | On the car        | nothing tested yet                                      |
 
 ## How it works, in short

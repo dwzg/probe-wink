@@ -4,10 +4,10 @@ Rust (std) firmware for the two headlamp modules, on ESP-IDF v5.5.5 via
 `esp-idf-svc`. One binary for both sides: the SIDE jumper on GPIO6 picks
 LH/master or RH/slave at boot.
 
-**Status: v0.2.** The pure logic in `wink-core` is unit-tested on the host. The
-firmware runs on the first module board (as RH/slave: boot, ESP-NOW init, BLE
-pairing, updates over Bluetooth) and on an ESP32 DEVKITV1 test bench (as
-master). The relay path, sensing, sleep and the car are untested; see [Untested](#untested).
+**Status.** The pure logic in `wink-core` is unit-tested on the host. The firmware
+runs on an LH and an RH module on a lab supply (relays, coupling, updates over
+Bluetooth, sleep and wake) and on an ESP32 DEVKITV1 test bench. Not tested on the
+car yet; see [Untested](#untested).
 
 ## Layout
 
@@ -326,16 +326,17 @@ the link makes the slave drop its relay within 1 s.
 
 Run so far: ESP32 DEVKITV1 (2026-11-01): boot as master, ESP-NOW init, BLE
 advertising, phone pairing. Module board (2026-12-29): boot, side detection with
-JP1 bridged, ESP-NOW init, pairing and updates over BLE with a Linux PC as the
-phone. Nothing below has been checked yet.
+JP1 bridged and open, pairing and updates over BLE with a Linux PC and an Android
+phone, coupling, both relays and LEDs in wink and alternate, deep sleep and wake
+through the sense lines, all on a lab supply at 12.7 V. While awake it draws
+28–29 mA. Nothing below has been checked yet.
 
-- On the board: relay drive, LED, sense inputs, side detection with JP1 open.
-- `error: rh silent` and the 10 s timer wake.
+- The 10 s timer wake.
 - ADC: curve-fitting calibration on this module, the 2450 mV saturation
   threshold, and the voltage thresholds against a real supply. If eFuse
   calibration is missing the code falls back to uncalibrated readings and logs
   a warning.
-- BLE with Android / iOS: pairing, notifications, reconnect after deep sleep (bonds persist via `CONFIG_BT_NIMBLE_NVS_PERSIST`).
+- BLE with iOS.
 - Remote: whether a given shutter remote advertises 0x1812, accepts our
   central's pairing, uses report mode (not boot protocol), keeps a stable
   address (an RPA-using remote would not be found again), and how it
@@ -346,14 +347,15 @@ phone. Nothing below has been checked yet.
   phone while scanning / connecting to the remote).
 - Wi-Fi + BLE coexistence on the master with Wi-Fi power save off (set by
   `EspNow::take()`); heartbeat timing over the air with BLE traffic.
-- ESP-NOW delivery and the whole master ↔ slave protocol on real radios.
-- Deep sleep: wake on LOW through the MOSFET buffers, that no internal
-  pull is active in sleep with `CONFIG_ESP_SLEEP_GPIO_ENABLE_INTERNAL_RESISTORS=n`,
-  the timer fallback, sleep current, the relay hold through sleep.
+- How closely both relays switch together (only simulated).
+- Deep sleep: that no internal pull is active with
+  `CONFIG_ESP_SLEEP_GPIO_ENABLE_INTERNAL_RESISTORS=n`, the timer fallback, the relay
+  hold through sleep. With 0.4.3 both modules together drew 0.6 mA asleep, RH alone
+  0.27 mA; the parts account for roughly 0.1 mA each. Since 0.4.4 Bluetooth, Wi-Fi and
+  the temperature sensor are stopped before deep sleep (`sleep::enter`); not measured yet.
 - The sense buffers' switching point (about 1.4–7 V) against the real harness.
 - The die temperature against the air in the box (the pull-in model assumes
-  the die is at least as warm as the relay), and sleep current with GPIO3's
-  input off.
+  the die is at least as warm as the relay).
 - Task watchdog behaviour and reset recovery.
 - All timing constants against the car (T is a placeholder).
 - The supply thresholds against the IM06GR on the bench, and the rail sag at

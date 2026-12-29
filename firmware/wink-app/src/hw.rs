@@ -278,6 +278,17 @@ impl Board {
         Some(t)
     }
 
+    /// Switch the temperature sensor off, before deep sleep.
+    pub fn stop_temp_sensor(&mut self) {
+        #[cfg(esp_idf_soc_temp_sensor_supported)]
+        if let Some(h) = self.tsens.take() {
+            unsafe {
+                sys::temperature_sensor_disable(h);
+                sys::temperature_sensor_uninstall(h);
+            }
+        }
+    }
+
     #[cfg(not(esp_idf_soc_temp_sensor_supported))]
     pub fn die_temp_c(&mut self) -> Option<i32> {
         None
