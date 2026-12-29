@@ -134,7 +134,8 @@ impl Master {
             }
             self.board.set_relay(lh);
             let blink = self.remote.pairing() && (now / 250) % 2 == 0;
-            self.board.set_led(lh || want.rh || blink);
+            // Own relay only; the RH module shows its own.
+            self.board.set_led(lh || blink);
 
             // RH relay frames (heartbeat while on) and keep-alive pings.
             if let Some(on) = st.hb.poll(now, want.rh) {

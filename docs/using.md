@@ -118,7 +118,7 @@ for:
 
 ## Status LED
 
-Inside the housing, on GPIO7: on while a relay is on, blinking while the master
+Inside the housing, on GPIO7: on while the module's own relay is on, blinking while the LH module
 pairs a remote, off in sleep.
 
 ## On the road

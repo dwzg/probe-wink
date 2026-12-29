@@ -160,7 +160,7 @@ ESP-NOW master/slave needs a second board.
 | 3     | VSENSE     | analog, ADC1_CH3 | module +12 V (after the reverse diode, the coil rail) via 1 MΩ / 68 kΩ (ratio 0.06367), 12 dB attenuation |
 | 4, 5  | —          | not connected    | reset at boot (input off, pull-up) and held in deep sleep |
 | 6     | SIDE       | in, pull-up      | read once at boot: high (open) = LH/master, low (bridged) = RH/slave |
-| 7     | LED        | out, active high | on while a relay is on; blinks while pairing a remote; off in sleep (GPIO5 on rev B) |
+| 7     | LED        | out, active high | on while the module's own relay is on; blinks while pairing a remote; off in sleep (GPIO5 on rev B) |
 | 10    | RELAY      | out              | high = coil energized = swapped; NPN driver, 100k base pull-down on board (GPIO4 on rev B) |
 | 9     | BOOT       | strapping        | not used                                                     |
 | 2, 8  | —          | strapping        | not used                                                     |
