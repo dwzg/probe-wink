@@ -4,7 +4,6 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.os.Bundle
-import android.view.View
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -40,10 +39,20 @@ class LogActivity : Activity() {
         super.onStop()
     }
 
+    /** Follows new entries only while the end is in view. */
     private fun render() {
-        val text = Store.logText()
-        findViewById<TextView>(R.id.log).text = text.ifEmpty { "Nothing yet. Connect to the module to see traffic here." }
+        val view = findViewById<TextView>(R.id.log)
+        // New text would drop the selection; it catches up with the next entry.
+        if (view.hasSelection()) return
+        val text = Store.logText().ifEmpty { "Nothing yet. Connect to the module to see traffic here." }
+        val old = view.text.toString()
+        if (text == old) return
         val scroll = findViewById<ScrollView>(R.id.log_scroll)
-        scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
+        val follow = !scroll.canScrollVertically(1)
+        // Once the log is full its oldest entries go: move up by their height.
+        val gone = old.indexOf(text.substringBefore('\n')).coerceAtLeast(0)
+        val y = scroll.scrollY - (view.layout?.run { getLineTop(getLineForOffset(gone)) } ?: 0)
+        view.text = text
+        scroll.post { scroll.scrollTo(0, if (follow) view.height else y.coerceAtLeast(0)) }
     }
 }

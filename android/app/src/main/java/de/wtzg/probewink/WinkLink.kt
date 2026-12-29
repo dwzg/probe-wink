@@ -299,8 +299,10 @@ class WinkLink(private val context: Context, private val events: Events) {
 
     private fun notice(value: ByteArray) {
         val n = parseNotice(value)
-        // Voltages come every few seconds and would push everything else out of the log.
-        if (n !is Notice.LhInfo) Store.log("← ${String(value, Charsets.US_ASCII).trimEnd('\u0000')}")
+        // Voltages and link quality come every few seconds and would push everything else out
+        // of the log. Of these, only RH coming or going is logged.
+        val routine = n is Notice.LhInfo || (n is Notice.RhInfo && n.reachable == Store.rhSeen)
+        if (!routine) Store.log("← ${String(value, Charsets.US_ASCII).trimEnd('\u0000')}")
         events.onNotice(n)
     }
 
