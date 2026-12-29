@@ -3,6 +3,7 @@
 use esp_idf_svc::nvs::{EspDefaultNvs, EspDefaultNvsPartition};
 use esp_idf_svc::sys::EspError;
 use log::warn;
+use wink_core::config::TRAVEL_RANGE_MS;
 use wink_core::proto::{Key, KEY_LEN};
 
 const NS: &str = "wink";
@@ -14,6 +15,8 @@ const RX_EPOCH: &str = "rx_epoch";
 const REMOTE: &str = "remote";
 /// u8: 1 = refuse lamp movement while the engine runs.
 const DRIVE_LOCK: &str = "drivelock";
+/// u32: lamp travel time, ms.
+const TRAVEL: &str = "travel";
 /// blob, 32 bytes: ESP-NOW link key.
 const LINK_KEY: &str = "linkkey";
 
@@ -76,6 +79,17 @@ impl Store {
     pub fn set_drive_lock(&mut self, on: bool) {
         if let Err(err) = self.nvs.set_u8(DRIVE_LOCK, on as u8) {
             warn!("NVS: drive lock not saved: {err}");
+        }
+    }
+
+    /// Lamp travel time set from the phone, if any.
+    pub fn travel_ms(&self) -> Option<u32> {
+        self.nvs.get_u32(TRAVEL).ok().flatten().filter(|ms| TRAVEL_RANGE_MS.contains(ms))
+    }
+
+    pub fn set_travel_ms(&mut self, ms: u32) {
+        if let Err(err) = self.nvs.set_u32(TRAVEL, ms) {
+            warn!("NVS: travel time not saved: {err}");
         }
     }
 

@@ -13,8 +13,10 @@
 //! - [`command`]: parser for the text commands written by the phone.
 //! - [`remote`]: press-pattern decoder for the BLE shutter remote.
 //! - [`controller`]: the wink / alternate / rest state machine (master).
+//! - [`reach`]: whether the slave answers, and how reliably.
 //! - [`safety`]: on-time limiter, heartbeat watchdog and heartbeat sender.
 //! - [`awake`]: the 15-minute awake window.
+//! - [`unpack`]: unpacking a compressed firmware image.
 //! - [`voltage`]: supply-voltage guard for the relay coil.
 //! - [`wake`]: which sense line to arm for the deep-sleep wake.
 //! - [`fwimage`]: receiving a firmware image.
@@ -27,8 +29,10 @@ pub mod config;
 pub mod controller;
 pub mod fwimage;
 pub mod proto;
+pub mod reach;
 pub mod remote;
 pub mod safety;
+pub mod unpack;
 pub mod voltage;
 pub mod wake;
 

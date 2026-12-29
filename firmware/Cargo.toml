@@ -3,13 +3,16 @@ resolver = "2"
 members = ["wink-core", "wink-app"]
 
 [workspace.package]
-version = "0.2.2"
+version = "0.3.0"
 edition = "2021"
 license = "MIT"
 rust-version = "1.82"
 
 [profile.release]
 opt-level = "s"
+# Smaller image = shorter update over Bluetooth.
+lto = "fat"
+codegen-units = 1
 
 [profile.dev]
 debug = true    # symbols do not end up in flash

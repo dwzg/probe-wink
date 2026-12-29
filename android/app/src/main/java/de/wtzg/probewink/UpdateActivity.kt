@@ -33,7 +33,7 @@ class UpdateActivity : Activity() {
         val list = findViewById<LinearLayout>(R.id.list)
         UiKit.note(list,
             "Flick the headlamp switch once to wake the modules, and keep this screen open near the car. " +
-                "Each module takes 2 to 3 minutes. If something goes wrong, it keeps its old firmware.", top = 4)
+                "Each module takes 1 to 3 minutes. If something goes wrong, it keeps its old firmware.", top = 4)
         val source = UiKit.section(list, "Firmware")
         releaseRow = UiKit.row(source, R.drawable.ic_info, "Latest version", "Checking…") { if (!busy) check() }
         val app = packageManager.getPackageInfo(packageName, 0).versionName ?: "0"
@@ -100,7 +100,7 @@ class UpdateActivity : Activity() {
             releaseRow.summary(when {
                 problem != null -> problem
                 r == null -> "Nothing released yet"
-                else -> listOf("${r.version} (installed: ${Store.version ?: "unknown"})", r.notes).filter { it.isNotEmpty() }.joinToString("\n\n")
+                else -> listOf("${r.version} (installed: LH ${Store.version ?: "unknown"}, RH ${Store.rhVersion ?: "unknown"})", r.notes).filter { it.isNotEmpty() }.joinToString("\n\n")
             })
             enable()
         }

@@ -64,7 +64,7 @@ printf 'storeFile=release.jks\nstorePassword=…\nkeyAlias=probewink\nkeyPasswor
 |---|---|---|
 | Protocol | `Protocol.kt` | UUIDs, commands, parsing of state notifications; mirrors `firmware/wink-app/src/ble_phone.rs` and `firmware/wink-core/src/command.rs` |
 | Link | `WinkLink.kt` | GATT client: connect by address, MTU 517, one operation at a time, notifications, pairing errors |
-| Service | `WinkService.kt` | Foreground service (type `connectedDevice`) that owns the link. Widgets start it directly; it connects, sends, stays connected 90 s for follow-up taps, then disconnects |
+| Service | `WinkService.kt` | Foreground service (type `connectedDevice`) that owns the link. Widgets start it directly; it connects, sends, stays connected 90 s for follow-up taps (or as long as the control screen is open), then disconnects |
 | State | `Store.kt` | Settings, last known module state (persisted for the widgets), log |
 | Widgets | `Widgets.kt`, `ActionWidgetConfigure.kt` | RemoteViews widgets, per-widget action |
 | App | `MainActivity.kt` | Setup and full control |

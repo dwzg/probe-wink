@@ -10,3 +10,7 @@ rust-version.workspace = true
 # HMAC-SHA256 for the ESP-NOW link. Pure Rust, no_std.
 hmac = { version = "0.12.1", default-features = false }
 sha2 = { version = "0.10.9", default-features = false }
+
+[dev-dependencies]
+# The same algorithm as the decompressor in the chip's ROM.
+miniz_oxide = { version = "0.8.9", features = ["with-alloc"] }

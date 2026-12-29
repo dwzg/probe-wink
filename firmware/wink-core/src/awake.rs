@@ -6,15 +6,24 @@ use crate::Millis;
 pub struct AwakeTimer {
     window: Millis,
     last_activity: Millis,
+    /// Shorter window until the first activity.
+    first: Option<Millis>,
 }
 
 impl AwakeTimer {
     pub const fn new(now: Millis, window_ms: u32) -> Self {
-        Self { window: window_ms as Millis, last_activity: now }
+        Self { window: window_ms as Millis, last_activity: now, first: None }
+    }
+
+    /// Use a shorter window until something arrives (timer wake).
+    pub const fn first_window(mut self, ms: u32) -> Self {
+        self.first = Some(ms as Millis);
+        self
     }
 
     /// A command arrived (or, on the slave, any valid frame from the master).
     pub fn activity(&mut self, now: Millis) {
+        self.first = None;
         if now > self.last_activity {
             self.last_activity = now;
         }
@@ -23,11 +32,11 @@ impl AwakeTimer {
     /// Time to sleep? Never while `busy` (a relay on, a mode running, the
     /// remote being paired).
     pub fn should_sleep(&self, now: Millis, busy: bool) -> bool {
-        !busy && now.saturating_sub(self.last_activity) >= self.window
+        !busy && now.saturating_sub(self.last_activity) >= self.first.unwrap_or(self.window)
     }
 
     pub fn remaining_ms(&self, now: Millis) -> Millis {
-        self.window.saturating_sub(now.saturating_sub(self.last_activity))
+        self.first.unwrap_or(self.window).saturating_sub(now.saturating_sub(self.last_activity))
     }
 }
 
@@ -43,6 +52,15 @@ mod tests {
         assert!(!t.should_sleep(1000, false));
         assert!(!t.should_sleep(1000 + W as u64 - 1, false));
         assert!(t.should_sleep(1000 + W as u64, false));
+    }
+
+    #[test]
+    fn short_first_window() {
+        let mut t = AwakeTimer::new(0, W).first_window(10_000);
+        assert!(t.should_sleep(10_000, false));
+        t.activity(9_000);
+        assert!(!t.should_sleep(10_000, false));
+        assert!(t.should_sleep(9_000 + W as u64, false));
     }
 
     #[test]

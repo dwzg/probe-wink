@@ -141,6 +141,10 @@ async fn run(ctl: Arc<RemoteCtl>, store: &mut Store, events: SyncSender<Event>) 
         match stored {
             Some(addr) => {
                 let mut client = device.new_client();
+                // Listen for the remote 30 ms in every 100. The default is all
+                // the time, which starves the ESP-NOW link and the phone.
+                // (30-50 ms connection interval, 2.56 s timeout: the defaults.)
+                client.set_connection_params(24, 40, 0, 256, 160, 48);
                 match client.connect(&addr).await {
                     Ok(()) => {
                         match setup(&mut client, &events).await {

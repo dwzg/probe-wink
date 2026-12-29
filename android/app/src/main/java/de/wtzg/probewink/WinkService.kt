@@ -55,7 +55,14 @@ class WinkService : Service(), WinkLink.Events {
 
     private val main = Handler(Looper.getMainLooper())
     private lateinit var link: WinkLink
-    private val idle = Runnable { stopNow("idle") }
+    private val idle = Runnable { if (MainActivity.visible) rest() else stopNow("idle") }
+
+    /** Disconnect after a while without commands, but not while the control screen is open. */
+    private fun rest() {
+        main.removeCallbacks(idle)
+        main.postDelayed(idle, Store.keepAliveSeconds * 1000L)
+    }
+
 
     override fun onCreate() {
         super.onCreate()
@@ -99,8 +106,7 @@ class WinkService : Service(), WinkLink.Events {
                 link.send(cmd)
             }
         }
-        main.removeCallbacks(idle)
-        main.postDelayed(idle, Store.keepAliveSeconds * 1000L)
+        rest()
         return START_NOT_STICKY
     }
 
@@ -117,7 +123,7 @@ class WinkService : Service(), WinkLink.Events {
 
     override fun onNotice(notice: Notice) {
         Store.apply(notice)
-        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification())
+        if (notice is Notice.State) getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification())
     }
 
     private fun stopNow(why: String) {

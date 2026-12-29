@@ -62,7 +62,7 @@ pub const TIMING: Timing = Timing {
     relay_max_on_ms: 12_000,
     awake_window_ms: 15 * 60 * 1000,
     wake_fallback_ms: 60_000,
-    ping_interval_ms: 5_000,
+    ping_interval_ms: 1_000,
 };
 
 const _: () = match TIMING.check() {
@@ -237,6 +237,15 @@ pub enum ConfigError {
     RemoteTiming,
 }
 
+/// Travel times the phone may set (`TRAVEL`), ms.
+pub const TRAVEL_RANGE_MS: core::ops::RangeInclusive<u32> = 300..=3_000;
+/// The slave counts as unreachable without a status for this long (over three pings).
+pub const RH_TTL_MS: u32 = 3_500;
+/// After a timer wake (both sense lines live) stay up only this long unless
+/// something arrives: this state may last, and 15 minutes awake every time
+/// would drain the battery.
+pub const TIMER_WAKE_WINDOW_MS: u32 = 10_000;
+
 impl Timing {
     /// Wink hold: T + dwell.
     pub const fn wink_hold_ms(&self) -> u32 {
@@ -317,6 +326,13 @@ mod tests {
         assert_eq!(t.alt_period_ms(), 1302); // ceil(1301.3)
         let t = Timing { travel_ms: 800, alt_period_cfg_ms: 2000, ..TIMING };
         assert_eq!(t.alt_period_ms(), 2000);
+    }
+
+    #[test]
+    fn every_allowed_travel_time_is_safe() {
+        for travel_ms in TRAVEL_RANGE_MS {
+            assert_eq!(Timing { travel_ms, ..TIMING }.check(), Ok(()), "{travel_ms}");
+        }
     }
 
     #[test]

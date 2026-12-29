@@ -69,8 +69,8 @@ values are placeholders. Before building:
    wake with the key out. If both lines read 0 V, they only wake with the key
    in.
 5. Film one up and one down cycle and read the travel time T off the frames.
-   Use the slower direction and the slower side. Set `travel_ms` in
-   `firmware/wink-core/src/config.rs` (it is 800 ms, a placeholder).
+   Use the slower direction and the slower side. Set it in the app: Settings →
+   Headlamp travel time (it is 800 ms, a placeholder).
 
 Once a module is built, also measure the +12 V rail at the module during a wink:
 an alternation switches a relay on at every phase change, so a rail that sags

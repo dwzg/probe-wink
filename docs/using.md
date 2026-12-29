@@ -35,7 +35,8 @@ Written as text to the command characteristic `7a1e0002-…`, case-insensitive:
 | `WINK B`        | both lamps flip and return                               |
 | `ALT n`         | alternate for n seconds (capped at 10; bare `ALT` = 8)   |
 | `STOP`          | all relays off at once, even mid-travel                  |
-| `STATUS`        | the module re-sends its state, remote link, firmware version and drive lock |
+| `TRAVEL ms`     | set the lamp travel time, 300 to 3000 ms (stored; 800 by default) |
+| `STATUS`        | the module re-sends its state, remote link, firmware version, drive lock, travel time, why it last started, and both modules' status |
 | `PAIR REMOTE`   | scan 30 s for a BLE remote and bond with it              |
 | `FORGET REMOTE` | forget the stored remote                                 |
 | `DRIVELOCK ON`  | refuse winks and alternate while the engine runs (stored; off by default) |
@@ -90,8 +91,16 @@ The state characteristic `7a1e0003-…` (read, notify) reports:
 | `undervoltage` | supply too low for the relay to pull in reliably (10.0–11.9 V on the rail, higher when hot); winks and `ALT` refused until it recovers |
 | `overvoltage`  | supply above 16.5 V; winks and `ALT` refused until it recovers |
 
+Status of the modules, sent when it changes (every 3 s at most); `?` = unknown:
+
+- `lh: 12.6`: supply voltage at the LH module.
+- `rh: 12.5 0.3.0 97`: supply voltage and firmware of the RH module, and how many of
+  the last 20 pings it answered, in percent. `rh: silent`: it does not answer.
+
 Replies to commands:
 
+- `error: rh silent`: the command needs the RH module, which does not answer. Flick
+  the headlamp switch to wake both; otherwise check its fuse and plug.
 - `error: busy` (a mode is running), `error: resting`, `error: overvoltage`,
   `error: undervoltage`, or `error: <parse error>`.
 - `remote: pairing | paired | none found | pairing failed | connected |

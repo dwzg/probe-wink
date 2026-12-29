@@ -5,7 +5,6 @@ use std::time::Duration;
 
 use esp_idf_svc::hal::task::watchdog::WatchdogSubscription;
 use log::{info, warn};
-use wink_core::awake::AwakeTimer;
 use wink_core::command::{self, Command};
 use wink_core::config::{SUPPLY, TIMING};
 use wink_core::proto::{self, Freshness, Message, ReplayGuard, Role, SupplyState};
@@ -21,7 +20,7 @@ use crate::hw::Side;
 use crate::store::Store;
 use crate::ota::{self, Ota};
 use crate::pairing::SwitchWatch;
-use crate::{millis, sleep, Event};
+use crate::{millis, sleep, telemetry, Event};
 
 /// Longest pause of the loop; shorter when a relay change is due.
 const TICK_MS: Millis = 20;
@@ -42,7 +41,7 @@ impl Slave {
         let mut hb = HeartbeatWatchdog::new(TIMING.heartbeat_timeout_ms);
         let mut limit = OnTimeLimiter::new(TIMING.relay_max_on_ms);
         let mut supply = SupplyGuard::new(SUPPLY);
-        let mut awake = AwakeTimer::new(millis(), TIMING.awake_window_ms);
+        let mut awake = telemetry::awake_timer();
         let mut last_reported: Option<(bool, bool, SupplyState)> = None;
         let mut last_stale_reply: Option<Millis> = None;
         let mut sleep_requested = false;
@@ -153,6 +152,7 @@ impl Slave {
             if status_requested || last_reported != Some(report) {
                 last_reported = Some(report);
                 self.link.send(Message::Status { relay_on: on, limit_tripped: report.1, supply: sup });
+                self.link.send(Message::Info { rail_dv: telemetry::rail_dv(supply.last_rail_mv()), version: telemetry::version() });
             }
 
             ota.poll(now);
@@ -180,6 +180,7 @@ impl Slave {
                 self.phone.reply(&coupling::link_line(self.link.key()));
                 self.phone.reply(concat!("version: ", env!("CARGO_PKG_VERSION")));
                 self.phone.reply(&ota::build_line());
+                self.phone.reply(sleep::boot_line());
             }
             Ok(Command::Uncouple) => coupling::uncouple(&mut self.store, &self.phone),
             Ok(_) => self.phone.reply("error: use the LH module"),

@@ -30,6 +30,8 @@ object Store {
         if (appContext != null) return
         appContext = context.applicationContext
         prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        // A new process has no connection, whatever the last one saved before Android ended it.
+        edit { putInt("link", Link.DISCONNECTED.ordinal) }
     }
 
     // ---- modules
@@ -69,6 +71,13 @@ object Store {
     val version: String? get() = prefs.getString("version", null)
     val lastReply: String? get() = prefs.getString("reply", null)
     val problem: String? get() = prefs.getString("problem", null)
+    /** Supply voltages, RH firmware and link quality as last reported; null = unknown. */
+    val lhVolts: String? get() = prefs.getString("lh_volts", null)
+    val rhVolts: String? get() = prefs.getString("rh_volts", null)
+    val rhVersion: String? get() = prefs.getString("rh_version", null)
+    val rhLink: Int? get() = prefs.getInt("rh_link", -1).takeIf { it >= 0 }
+    /** Lamp travel time stored on the module, ms. */
+    val travelMs: Int? get() = prefs.getInt("travel_ms", 0).takeIf { it > 0 }
     /** Drive lock as last reported by the module; null = not known yet. */
     val driveLock: Boolean? get() = if (prefs.contains("drive_lock")) prefs.getBoolean("drive_lock", false) else null
     /** Coupling as last reported by the LH module: null = unknown, "" = not coupled, else fingerprint. */
@@ -103,9 +112,19 @@ object Store {
                 putString("link_fp", n.fingerprint ?: "")
                 if (n.rhSeen != null) putBoolean("rh_seen", n.rhSeen) else remove("rh_seen")
             }
-            is Notice.SideIs, is Notice.Build, is Notice.Ota, is Notice.Unknown -> Unit
+            is Notice.LhInfo -> edit { putString("lh_volts", n.volts) }
+            is Notice.RhInfo -> edit {
+                putBoolean("rh_seen", n.reachable)
+                putString("rh_volts", n.volts)
+                putInt("rh_link", n.linkPercent ?: -1)
+                // Keep the last known version while RH is silent.
+                if (n.version != null) putString("rh_version", n.version)
+            }
+            is Notice.Travel -> edit { putInt("travel_ms", n.ms) }
+            is Notice.Boot, is Notice.SideIs, is Notice.Build, is Notice.Ota, is Notice.Unknown -> Unit
         }
-        changed()
+        // These come every few seconds and no widget shows them.
+        changed(widgets = n !is Notice.LhInfo && n !is Notice.RhInfo)
     }
 
     fun clearReply() = edit { remove("reply") }
@@ -138,10 +157,10 @@ object Store {
     fun listen(l: () -> Unit) = listeners.add(l)
     fun unlisten(l: () -> Unit) = listeners.remove(l)
 
-    private fun changed() {
+    private fun changed(widgets: Boolean = true) {
         main.post {
             listeners.toList().forEach { it() }
-            appContext?.let { Widgets.updateAll(it) }
+            if (widgets) appContext?.let { Widgets.updateAll(it) }
         }
     }
 

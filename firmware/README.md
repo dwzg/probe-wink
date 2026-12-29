@@ -95,7 +95,10 @@ bridged (RH, slave). Same image.
 
 After one flash over USB, modules are updated from the Android app (Settings →
 Update firmware). It offers the latest GitHub release and updates the RH module,
-then the LH module; each takes 2 to 3 minutes.
+then the LH module. The first update to 0.3.0 takes just under 2 minutes per module.
+From 0.3.0 on, the app compresses the image (574 instead of 981 KB for 0.3.0) and
+does not wait for an answer to every packet, so an update takes about half a minute
+(32 s instead of 97 s, measured with a Linux PC as the phone).
 
 Firmware and app are published together, with the same version. Raise `version` in
 `Cargo.toml` (then build once, so that `Cargo.lock` follows), commit, push, and run
@@ -188,7 +191,7 @@ wink longer than the on-time limit).
 
 | Constant                | Value      | Meaning                                                   |
 |-------------------------|------------|-----------------------------------------------------------|
-| `travel_ms` (T)         | **800**    | placeholder, measure on the car ([docs/testing.md](../docs/testing.md#measure-on-the-car-first))                 |
+| `travel_ms` (T)         | **800**    | default; the phone can set it (`TRAVEL`, stored on the module). Placeholder, measure on the car ([docs/testing.md](../docs/testing.md#measure-on-the-car-first))                 |
 | `dwell_ms`              | 500        | wink hold = T + dwell                                     |
 | `alt_period_cfg_ms`     | 1200       | alternation half-period P; effective P = max(this, ⌈1.3·T⌉) |
 | `alt_max_s`             | 10         | `ALT n` is clamped to this                                |
@@ -202,7 +205,7 @@ wink longer than the on-time limit).
 | `relay_max_on_ms`       | 12 000     | per-module backstop, whatever the commands say            |
 | `awake_window_ms`       | 15 min     | deep sleep after this long without a command              |
 | `wake_fallback_ms`      | 60 000     | timer wake when both sense lines read high                |
-| `ping_interval_ms`      | 5 000      | master keep-alive so the slave stays awake with it        |
+| `ping_interval_ms`      | 1 000      | master keep-alive so the slave stays awake with it        |
 | `REMOTE_TIMING`         | 700 / 400 / 60 ms | long press / pattern gap / merge window             |
 | `ESPNOW_CHANNEL`        | 1          | Wi-Fi channel of the link                                 |
 | `SUPPLY.under_mv` / `over_mv` | 11 900 / 16 500 | energize band: refuse to switch on outside (`undervoltage` / `overvoltage`); `under_mv` is the ceiling and the value without a temperature |
@@ -277,10 +280,11 @@ the master and refuses new winks / ALT until it clears; the state reads
 250 ms old; one reading outside the energize band refuses energizing, two in
 a row outside the hold band (≈ 200 ms) release an energized relay.
 
-**Sleep.** 15 min after the last command (phone or remote), with no relay on,
+**Sleep.** 15 min after the last command (phone or remote; only 10 s after a
+timer wake if nothing arrives), with no relay on,
 no mode running and no remote pairing, the master sends `Sleep` to the slave
 and both deep-sleep. The slave also sleeps 15 min after the last valid frame
-from the master (pings every 5 s keep it awake while the master is). Before
+from the master (pings every second keep it awake while the master is). Before
 sleeping each module reads SENSE_UP / SENSE_DOWN and arms a wake on LOW for
 the pin(s) reading HIGH (dead line); both HIGH (switch unpowered, key out) →
 arm both; both LOW (both lines live, should not happen) → 60 s timer wake. The relay pin is held low through
@@ -326,7 +330,9 @@ JP1 bridged, ESP-NOW init, pairing and updates over BLE with a Linux PC as the
 phone. Nothing below has been checked yet.
 
 - On the board: relay drive, LED, sense inputs, side detection with JP1 open.
-- Updates sent from the Android app.
+- Compressed updates sent from the Android app (they work from a Linux PC, about
+  48 KB of RAM stay free).
+- `error: rh silent` and the 10 s timer wake.
 - ADC: curve-fitting calibration on this module, the 2450 mV saturation
   threshold, and the voltage thresholds against a real supply. If eFuse
   calibration is missing the code falls back to uncalibrated readings and logs

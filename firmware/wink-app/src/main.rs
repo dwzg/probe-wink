@@ -24,6 +24,7 @@ mod pairing;
 mod sleep;
 mod slave;
 mod store;
+mod telemetry;
 
 /// Name and version inside the image; the updater checks the name.
 #[allow(unexpected_cfgs)]
@@ -61,7 +62,7 @@ fn main() -> anyhow::Result<()> {
     esp_idf_svc::sys::link_patches();
     esp_idf_svc::log::EspLogger::initialize_default();
     info!("probe-wink {}", env!("CARGO_PKG_VERSION"));
-    sleep::log_wake_cause();
+    info!("{}", sleep::boot_line());
 
     let p = Peripherals::take()?;
     // Pin map per chip; see hw.rs.

@@ -7,30 +7,28 @@ use wink_core::wake::{self, WakePlan};
 
 use crate::hw::{Board, PIN_SENSE_DOWN, PIN_SENSE_UP};
 
-/// Log why we woke up.
-pub fn log_wake_cause() {
-    let cause = unsafe { sys::esp_sleep_get_wakeup_cause() };
-    #[allow(non_upper_case_globals)]
-    let what = match cause {
-        #[cfg(not(esp32))]
-        sys::esp_sleep_source_t_ESP_SLEEP_WAKEUP_GPIO => {
-            let mask = unsafe { sys::esp_sleep_get_gpio_wakeup_status() };
-            info!("wake: GPIO, mask {mask:#x}");
-            return;
-        }
-        #[cfg(esp32)]
-        sys::esp_sleep_source_t_ESP_SLEEP_WAKEUP_EXT0 => "EXT0 (sense line)",
-        #[cfg(esp32)]
-        sys::esp_sleep_source_t_ESP_SLEEP_WAKEUP_EXT1 => {
-            let mask = unsafe { sys::esp_sleep_get_ext1_wakeup_status() };
-            info!("wake: EXT1, mask {mask:#x}");
-            return;
-        }
-        sys::esp_sleep_source_t_ESP_SLEEP_WAKEUP_TIMER => "timer (fallback)",
-        sys::esp_sleep_source_t_ESP_SLEEP_WAKEUP_UNDEFINED => "power-on or reset",
-        _ => "other",
-    };
-    info!("wake: {what} ({cause})");
+/// Woken by the fallback timer (both sense lines were live)?
+pub fn woke_by_timer() -> bool {
+    unsafe { sys::esp_sleep_get_wakeup_cause() == sys::esp_sleep_source_t_ESP_SLEEP_WAKEUP_TIMER }
+}
+
+/// `boot: <why the module last started>`, for the log and the phone: once the
+/// housing is closed there is no USB to read a crash from.
+#[allow(non_upper_case_globals)]
+pub fn boot_line() -> &'static str {
+    match unsafe { sys::esp_reset_reason() } {
+        sys::esp_reset_reason_t_ESP_RST_POWERON => "boot: power on",
+        sys::esp_reset_reason_t_ESP_RST_DEEPSLEEP if woke_by_timer() => "boot: woke by timer",
+        sys::esp_reset_reason_t_ESP_RST_DEEPSLEEP => "boot: headlamp switch",
+        sys::esp_reset_reason_t_ESP_RST_SW => "boot: restart",
+        sys::esp_reset_reason_t_ESP_RST_PANIC => "boot: crash",
+        sys::esp_reset_reason_t_ESP_RST_INT_WDT
+        | sys::esp_reset_reason_t_ESP_RST_TASK_WDT
+        | sys::esp_reset_reason_t_ESP_RST_WDT => "boot: watchdog",
+        sys::esp_reset_reason_t_ESP_RST_BROWNOUT => "boot: supply dropped",
+        sys::esp_reset_reason_t_ESP_RST_USB => "boot: usb",
+        _ => "boot: other",
+    }
 }
 
 /// Relay off, LED off, arm the wake source and enter deep sleep.

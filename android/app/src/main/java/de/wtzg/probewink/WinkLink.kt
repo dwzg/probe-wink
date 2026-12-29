@@ -35,7 +35,7 @@ class WinkLink(private val context: Context, private val events: Events) {
         data object EnableNotify : Op
         class Write(val command: String, val done: ((Boolean) -> Unit)?) : Op
         class WriteKey(val key: ByteArray, val done: (Boolean) -> Unit) : Op
-        class WriteUpdate(val data: ByteArray, val done: (Boolean) -> Unit) : Op
+        class WriteUpdate(val data: ByteArray, val ack: Boolean, val done: (Boolean) -> Unit) : Op
         class Ready(val done: () -> Unit) : Op
     }
 
@@ -73,17 +73,25 @@ class WinkLink(private val context: Context, private val events: Events) {
     /** Queue a link-key write (coupling). Fails at once on firmware without the key characteristic. */
     fun writeKey(key: ByteArray, done: (Boolean) -> Unit) = queue(Op.WriteKey(key, done))
 
-    /** Queue one write to the firmware update characteristic (at most [maxWrite] bytes). */
-    fun writeUpdate(data: ByteArray, done: (Boolean) -> Unit) = queue(Op.WriteUpdate(data, done))
+    /**
+     * Queue one write to the firmware update characteristic (at most [maxWrite] bytes). Without
+     * [ack] it only waits until the phone has taken the packet, not for the module's answer.
+     */
+    fun writeUpdate(data: ByteArray, ack: Boolean = true, done: (Boolean) -> Unit) = queue(Op.WriteUpdate(data, ack, done))
 
     /** Run [done] once the link is ready. */
     fun whenReady(done: () -> Unit) = queue(Op.Ready(done))
 
     val canUpdate get() = updateChar != null
+    /** Firmware 0.3.0 and later: compressed images and writes without an answer. */
+    val fastUpdate get() = (updateChar?.properties ?: 0) and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0
     val maxWrite get() = minOf(mtu - 3, 512)
 
-    /** Ask for a short connection interval (firmware update). */
-    fun fast() { gatt?.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH) }
+    /** Ask for a short connection interval and the 2 Mbit/s radio mode (firmware update). */
+    fun fast() {
+        gatt?.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH)
+        gatt?.setPreferredPhy(BluetoothDevice.PHY_LE_2M_MASK, BluetoothDevice.PHY_LE_2M_MASK, BluetoothDevice.PHY_OPTION_NO_PREFERRED)
+    }
 
     private fun queue(op: Op) {
         if (ready) enqueue(op) else pending.addLast(op)
@@ -292,8 +300,10 @@ class WinkLink(private val context: Context, private val events: Events) {
     }
 
     private fun notice(value: ByteArray) {
-        Store.log("← ${String(value, Charsets.US_ASCII).trimEnd('\u0000')}")
-        events.onNotice(parseNotice(value))
+        val n = parseNotice(value)
+        // Voltages come every few seconds and would push everything else out of the log.
+        if (n !is Notice.LhInfo) Store.log("← ${String(value, Charsets.US_ASCII).trimEnd('\u0000')}")
+        events.onNotice(n)
     }
 
     /** 5 / 15 / 137: the link is not authenticated (no bond, or a stale bond on one side). */
@@ -359,7 +369,7 @@ class WinkLink(private val context: Context, private val events: Events) {
                     next()
                     return
                 }
-                writeChar(g, u, op.data)
+                writeChar(g, u, op.data, op.ack)
             }
             is Op.Ready -> {
                 current = null
@@ -376,17 +386,19 @@ class WinkLink(private val context: Context, private val events: Events) {
         }
     }
 
-    private fun writeChar(g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray): Boolean =
-        if (Build.VERSION.SDK_INT >= 33) {
-            g.writeCharacteristic(c, value, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT) == BluetoothStatusCodes.SUCCESS
+    private fun writeChar(g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray, ack: Boolean = true): Boolean {
+        val type = if (ack) BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT else BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+        return if (Build.VERSION.SDK_INT >= 33) {
+            g.writeCharacteristic(c, value, type) == BluetoothStatusCodes.SUCCESS
         } else {
             @Suppress("DEPRECATION")
-            c.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+            c.writeType = type
             @Suppress("DEPRECATION")
             c.value = value
             @Suppress("DEPRECATION")
             g.writeCharacteristic(c)
         }
+    }
 
     private fun writeDescriptor(g: BluetoothGatt, d: BluetoothGattDescriptor, value: ByteArray): Boolean =
         if (Build.VERSION.SDK_INT >= 33) {

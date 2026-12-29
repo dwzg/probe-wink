@@ -7,8 +7,9 @@ use std::time::Duration;
 use esp_idf_svc::hal::task::watchdog::WatchdogSubscription;
 use log::{info, warn};
 use wink_core::awake::AwakeTimer;
+use wink_core::reach::Reach;
 use wink_core::command::{self, Command};
-use wink_core::config::{REMOTE_TIMING, SUPPLY, TIMING};
+use wink_core::config::{REMOTE_TIMING, RH_TTL_MS, SUPPLY, TIMING};
 use wink_core::controller::{Controller, Reject, Status};
 use wink_core::proto::{self, Message, ReplayGuard, Role, SupplyState};
 use wink_core::remote::{pattern_command, Edge, PressDecoder};
@@ -25,10 +26,9 @@ use crate::hw::Side;
 use crate::store::Store;
 use crate::ota::{self, Ota};
 use crate::pairing::SwitchWatch;
+use crate::telemetry::{self, Throttled};
 use crate::{millis, sleep, Event};
 
-/// Forget a slave supply fault if no status arrived for this long.
-const SLAVE_STATUS_TTL_MS: Millis = 12_000;
 /// Longest pause of the loop; shorter when a relay change is due.
 const TICK_MS: Millis = 20;
 
@@ -56,8 +56,13 @@ struct State {
     remote_up: bool,
     /// Refuse winks / ALT while the engine runs (NVS).
     drive_lock: bool,
-    /// Last authenticated status frame from the RH module.
-    slave_seen: Option<Millis>,
+    /// Does the RH module answer?
+    reach: Reach,
+    /// Rail and version of the RH module, from its last frame.
+    rh_info: Option<(u8, [u8; 3])>,
+    rh_logged: Option<Message>,
+    lh_line: Throttled,
+    rh_line: Throttled,
     ota: Ota,
     switch: SwitchWatch,
 }
@@ -71,7 +76,7 @@ impl Master {
             supply: SupplyGuard::new(SUPPLY),
             sync: RelaySync::new(&TIMING),
             decoder: PressDecoder::new(REMOTE_TIMING),
-            awake: AwakeTimer::new(now, TIMING.awake_window_ms),
+            awake: telemetry::awake_timer(),
             // Slave frames: in-memory replay protection only (see README).
             slave_rx: ReplayGuard::from_persisted(0),
             slave_fault: None,
@@ -79,11 +84,18 @@ impl Master {
             last_status: None,
             remote_up: false,
             drive_lock: self.store.drive_lock(),
-            slave_seen: None,
+            reach: Reach::new(RH_TTL_MS),
+            rh_info: None,
+            rh_logged: None,
+            lh_line: Throttled::default(),
+            rh_line: Throttled::default(),
             ota: Ota::new(),
             switch: SwitchWatch::default(),
         };
-        self.link.send(Message::Ping);
+        if let Some(ms) = self.store.travel_ms() {
+            st.ctl.set_travel_ms(ms);
+        }
+        self.ping(&mut st);
 
         loop {
             let _ = wdt.feed();
@@ -119,7 +131,7 @@ impl Master {
                     Err(e) => warn!("supply ADC read failed: {e}"),
                 }
             }
-            if st.slave_fault.is_some_and(|(_, at)| now.saturating_sub(at) > SLAVE_STATUS_TTL_MS) {
+            if st.slave_fault.is_some_and(|(_, at)| now.saturating_sub(at) > RH_TTL_MS as Millis) {
                 st.slave_fault = None;
             }
             let fault = st.supply.fault().or(st.slave_fault.map(|f| f.0));
@@ -144,7 +156,10 @@ impl Master {
             }
             if now.saturating_sub(st.last_ping) >= TIMING.ping_interval_ms as Millis {
                 st.last_ping = now;
-                self.link.send(Message::Ping);
+                self.ping(&mut st);
+            }
+            if st.lh_line.due(now) {
+                self.telemetry(&mut st, now);
             }
 
             // State notifications on change.
@@ -227,10 +242,12 @@ impl Master {
                 self.phone.reply(&ota::build_line());
                 self.phone.reply(if st.drive_lock { "drivelock: on" } else { "drivelock: off" });
                 self.phone.reply(coupling::side_line(Side::Lh));
-                let rh = match st.slave_seen {
-                    Some(t) if now.saturating_sub(t) <= SLAVE_STATUS_TTL_MS => " rh-ok",
-                    _ => " rh-silent",
-                };
+                self.phone.reply(sleep::boot_line());
+                self.phone.reply(&format!("travel: {}", st.ctl.timing().travel_ms));
+                // Send both lines even if they did not change.
+                (st.lh_line, st.rh_line) = Default::default();
+                self.telemetry(st, now);
+                let rh = if st.reach.reachable(now) { " rh-ok" } else { " rh-silent" };
                 let link = coupling::link_line(self.link.key());
                 if self.link.key().is_some() {
                     self.phone.reply(&(link + rh));
@@ -246,6 +263,16 @@ impl Master {
             c if c.needs_rh() && self.link.key().is_none() => {
                 info!("{c:?} refused: not coupled");
                 self.phone.reply(&format!("error: {}", Reject::NotCoupled.as_str()));
+            }
+            c if c.needs_rh() && st.reach.refuse(now) => {
+                info!("{c:?} refused: RH does not answer");
+                self.phone.reply(&format!("error: {}", Reject::RhSilent.as_str()));
+            }
+            Command::Travel(ms) => {
+                st.ctl.set_travel_ms(ms);
+                self.store.set_travel_ms(ms);
+                info!("travel time {ms} ms");
+                self.phone.reply(&format!("travel: {ms}"));
             }
             Command::DriveLock(on) => {
                 st.drive_lock = on;
@@ -294,15 +321,45 @@ impl Master {
                 }
             }
             Message::Status { relay_on, limit_tripped, supply } => {
-                st.slave_seen = Some(now);
-                info!("slave: relay={relay_on} limit={limit_tripped} supply={supply:?}");
+                st.reach.on_answer(now);
+                if st.rh_logged.replace(msg) != Some(msg) {
+                    info!("slave: relay={relay_on} limit={limit_tripped} supply={supply:?}");
+                }
                 st.slave_fault = match supply {
                     SupplyState::Ok => None,
                     SupplyState::Over => Some((Fault::Overvoltage, now)),
                     SupplyState::Under => Some((Fault::Undervoltage, now)),
                 };
             }
+            Message::Info { rail_dv, version } => st.rh_info = Some((rail_dv, version)),
             _ => {}
+        }
+    }
+
+    fn ping(&mut self, st: &mut State) {
+        self.link.send(Message::Ping);
+        st.reach.on_ping();
+    }
+
+    /// Tell the phone about both modules if something changed.
+    fn telemetry(&mut self, st: &mut State, now: Millis) {
+        let lh = format!("lh: {}", telemetry::volts(telemetry::rail_dv(st.supply.last_rail_mv())));
+        if let Some(line) = st.lh_line.update(now, lh) {
+            self.phone.reply(line);
+        }
+        if self.link.key().is_none() {
+            return;
+        }
+        if !st.reach.reachable(now) {
+            st.rh_info = None;
+        }
+        let rh = if st.reach.refuse(now) {
+            "rh: silent".into()
+        } else {
+            telemetry::rh_line(st.rh_info, st.reach.percent())
+        };
+        if let Some(line) = st.rh_line.update(now, rh) {
+            self.phone.reply(line);
         }
     }
 

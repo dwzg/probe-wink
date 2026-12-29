@@ -12,6 +12,7 @@
 //! | `STOP`           | all relays off now                                 |
 //! | `PAIR REMOTE`    | scan for a BLE HID remote and bond with it         |
 //! | `FORGET REMOTE`  | delete the stored remote                           |
+//! | `TRAVEL ms`      | set the lamp travel time, 300 to 3000              |
 //! | `STATUS`         | re-send the current state on the notify channel    |
 
 /// Which lamp(s) a wink applies to.
@@ -49,6 +50,8 @@ pub enum Command {
     Status,
     /// Refuse lamp movement while the engine runs (stored on the module).
     DriveLock(bool),
+    /// Lamp travel time in ms (stored on the module).
+    Travel(u32),
     /// Erase the link key (the modules stop talking until coupled again).
     Uncouple,
 }
@@ -134,8 +137,12 @@ pub fn parse(input: &[u8], alt_default_s: u32) -> Result<Command, ParseError> {
         ("FORGET", Some("REMOTE")) => Ok(Command::ForgetRemote),
         ("DRIVELOCK", Some("ON")) => Ok(Command::DriveLock(true)),
         ("DRIVELOCK", Some("OFF")) => Ok(Command::DriveLock(false)),
+        ("TRAVEL", Some(n)) => match parse_u32(n) {
+            Some(ms) if crate::config::TRAVEL_RANGE_MS.contains(&ms) => Ok(Command::Travel(ms)),
+            _ => Err(ParseError::BadArgument),
+        },
         ("UNCOUPLE", None) => Ok(Command::Uncouple),
-        ("STOP" | "STATUS" | "PAIR" | "FORGET" | "DRIVELOCK" | "UNCOUPLE", _) => Err(ParseError::BadArgument),
+        ("STOP" | "STATUS" | "PAIR" | "FORGET" | "DRIVELOCK" | "TRAVEL" | "UNCOUPLE", _) => Err(ParseError::BadArgument),
         _ => Err(ParseError::Unknown),
     }
 }
@@ -223,6 +230,11 @@ mod tests {
         assert!(Command::Wink(Side::Both).needs_rh());
         assert!(Command::Alt { secs: 3 }.needs_rh());
         assert!(!Command::Stop.needs_rh());
+        assert_eq!(p("TRAVEL 1200"), Ok(Command::Travel(1200)));
+        assert_eq!(p("travel 300"), Ok(Command::Travel(300)));
+        for bad in ["TRAVEL", "TRAVEL 299", "TRAVEL 3001", "TRAVEL -5", "TRAVEL 1 2"] {
+            assert_eq!(p(bad), Err(ParseError::BadArgument));
+        }
         assert_eq!(p("HONK"), Err(ParseError::Unknown));
     }
 

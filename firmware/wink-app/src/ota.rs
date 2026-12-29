@@ -7,7 +7,13 @@
 //! |------|----------------------|-------------------------------------------|
 //! | 1    | u32 LE image length  | `ota: ready`, or `error: <reason>`        |
 //! | 2    | u32 LE offset, data  | the write response, after the flash write |
+//! | 4    | u32 LE image length, u32 LE compressed length | like 1; the data is then raw deflate |
 //! | 3    | (nothing)            | `ota: done`, then a restart; or an error  |
+//!
+//! Data may come as writes without a response. A failed one ends the update, so
+//! the next write with a response is refused; the app sends one every few
+//! chunks. Unpacking takes about 44 KB of RAM during the update; without them
+//! the answer is `error: no memory` and the app sends the plain image.
 //!
 //! The image names its chip and project (`wink_core::fwimage`) and ends with its
 //! own SHA-256, which ESP-IDF checks before the switch. It goes to the OTA slot
@@ -25,6 +31,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use esp_idf_svc::sys::{self, esp, EspError};
 use log::{error, info, warn};
 use wink_core::fwimage::{ImageError, Receiver};
+use wink_core::unpack::{Status, Step as Unpacked, UnpackError, Unpacker, DICT_LEN};
 use wink_core::Millis;
 
 use crate::ble_phone::Phone;
@@ -37,14 +44,95 @@ const CONFIRM_MS: Millis = 5 * 60_000;
 
 /// Decoded write to the update characteristic, for the control loop.
 pub enum Request {
-    /// Image length.
-    Begin(u32),
+    /// Image length, and the length of its compressed form if it comes in that.
+    Begin { len: u32, packed: Option<u32> },
     End,
+}
+
+/// RAM that must stay free for Bluetooth and Wi-Fi while unpacking.
+const HEAP_RESERVE: usize = 24 * 1024;
+/// miniz's `tinfl_decompressor` (10 992 bytes on a 32-bit chip), rounded up.
+const TINFL_WORDS: usize = 11_264 / 8;
+const TINFL_FLAG_HAS_MORE_INPUT: u32 = 2;
+
+extern "C" {
+    /// In the ROM of every ESP32, see `esp_rom/include/miniz.h`.
+    fn tinfl_decompress(
+        r: *mut u64,
+        input: *const u8,
+        input_len: *mut usize,
+        out_start: *mut u8,
+        out_next: *mut u8,
+        out_len: *mut usize,
+        flags: u32,
+    ) -> i32;
+}
+
+/// State of a compressed transfer.
+struct Inflate {
+    len: u32,
+    got: u32,
+    /// Unpacked bytes passed on so far.
+    out: u32,
+    /// All zero is a fresh decompressor.
+    tinfl: Vec<u64>,
+    dict: Vec<u8>,
+    pos: Unpacker,
+}
+
+impl Inflate {
+    fn new(len: u32) -> Option<Self> {
+        let mut tinfl = Vec::new();
+        let mut dict = Vec::new();
+        tinfl.try_reserve_exact(TINFL_WORDS).ok()?;
+        dict.try_reserve_exact(DICT_LEN).ok()?;
+        if (unsafe { sys::esp_get_free_heap_size() } as usize) < HEAP_RESERVE {
+            return None;
+        }
+        tinfl.resize(TINFL_WORDS, 0);
+        dict.resize(DICT_LEN, 0);
+        Some(Self { len, got: 0, out: 0, tinfl, dict, pos: Unpacker::new() })
+    }
+
+    fn feed(&mut self, offset: u32, chunk: &[u8], sink: impl FnMut(&[u8]) -> Result<(), String>) -> Result<(), String> {
+        if offset != self.got {
+            return Err(text(ImageError::WrongOffset));
+        }
+        if chunk.is_empty() || chunk.len() > (self.len - self.got) as usize {
+            return Err(text(ImageError::BadSize));
+        }
+        self.got += chunk.len() as u32;
+        let tinfl = &mut self.tinfl;
+        let step = |input: &[u8], dict: &mut [u8], pos: usize| {
+            let (mut used, mut written) = (input.len(), dict.len() - pos);
+            let out = dict.as_mut_ptr();
+            // SAFETY: `tinfl` is large enough for the decompressor's state and was
+            // zeroed; it reads `used` bytes of `input` and writes `written` bytes
+            // from `pos` at most, and looks back only within `dict`, whose size is
+            // the power of two it needs.
+            let r = unsafe {
+                tinfl_decompress(tinfl.as_mut_ptr(), input.as_ptr(), &mut used, out, out.add(pos), &mut written, TINFL_FLAG_HAS_MORE_INPUT)
+            };
+            let status = match r {
+                0 => Status::Done,
+                1 => Status::NeedsInput,
+                2 => Status::HasOutput,
+                _ => Status::Failed,
+            };
+            Unpacked { status, used, written }
+        };
+        self.pos.feed(chunk, &mut self.dict, step, sink).map_err(|e| match e {
+            UnpackError::Damaged => "damaged in transfer".into(),
+            UnpackError::Sink(e) => e,
+        })
+    }
 }
 
 struct Session {
     handle: sys::esp_ota_handle_t,
+    /// Checks the image, after unpacking.
     rx: Receiver,
+    inflate: Option<Inflate>,
     last: Millis,
 }
 
@@ -72,7 +160,11 @@ pub fn active() -> bool {
 /// request to pass to the control loop, if any; `Err` refuses the write.
 pub fn on_write(data: &[u8]) -> Result<Option<Request>, ()> {
     match data {
-        [1, a, b, c, d] => Ok(Some(Request::Begin(u32::from_le_bytes([*a, *b, *c, *d])))),
+        [1, a, b, c, d] => Ok(Some(Request::Begin { len: u32::from_le_bytes([*a, *b, *c, *d]), packed: None })),
+        [4, a, b, c, d, e, f, g, h] => Ok(Some(Request::Begin {
+            len: u32::from_le_bytes([*a, *b, *c, *d]),
+            packed: Some(u32::from_le_bytes([*e, *f, *g, *h])),
+        })),
         [2, a, b, c, d, chunk @ ..] => {
             write_chunk(u32::from_le_bytes([*a, *b, *c, *d]), chunk)?;
             Ok(None)
@@ -85,9 +177,24 @@ pub fn on_write(data: &[u8]) -> Result<Option<Request>, ()> {
 fn write_chunk(offset: u32, chunk: &[u8]) -> Result<(), ()> {
     let mut guard = session();
     let s = guard.as_mut().ok_or(())?;
-    let r = s.rx.accept(offset, chunk).map_err(|e| e.as_str().to_string()).and_then(|()| {
-        esp!(unsafe { sys::esp_ota_write(s.handle, chunk.as_ptr().cast(), chunk.len()) }).map_err(|e| e.to_string())
-    });
+    let Session { handle, rx, inflate, .. } = s;
+    let mut write = |at: u32, data: &[u8]| {
+        rx.accept(at, data).map_err(text)?;
+        esp!(unsafe { sys::esp_ota_write(*handle, data.as_ptr().cast(), data.len()) }).map_err(|e| e.to_string())
+    };
+    let r = match inflate {
+        None => write(offset, chunk),
+        Some(z) => {
+            let mut at = z.out;
+            let r = z.feed(offset, chunk, |data| {
+                write(at, data)?;
+                at += data.len() as u32;
+                Ok(())
+            });
+            z.out = at;
+            r
+        }
+    };
     match r {
         Ok(()) => {
             s.last = millis();
@@ -167,7 +274,7 @@ impl Ota {
     /// Run a request. The caller makes sure that no relay is on.
     pub fn handle(&mut self, req: Request, phone: &Phone) {
         let r = match req {
-            Request::Begin(len) => begin(len),
+            Request::Begin { len, packed } => begin(len, packed),
             Request::End => end(),
         };
         match r {
@@ -204,7 +311,7 @@ fn flash_error(e: EspError) -> String {
     "flash write failed".into()
 }
 
-fn begin(len: u32) -> Result<Step, String> {
+fn begin(len: u32, packed: Option<u32>) -> Result<Step, String> {
     let slot = unsafe { sys::esp_ota_get_next_update_partition(core::ptr::null()) };
     if slot.is_null() {
         return Err("no update slot".into());
@@ -216,12 +323,16 @@ fn begin(len: u32) -> Result<Step, String> {
     if let Some(old) = guard.take() {
         old.abort();
     }
+    let inflate = match packed {
+        Some(n) => Some(Inflate::new(n).ok_or("no memory")?),
+        None => None,
+    };
     let mut handle = 0;
     // Sequential: erase sector by sector while writing. Erasing the whole slot
     // here would block the control loop beyond its watchdog.
     esp!(unsafe { sys::esp_ota_begin(slot, sys::OTA_WITH_SEQUENTIAL_WRITES as usize, &mut handle) }).map_err(flash_error)?;
-    info!("update: receiving {len} bytes");
-    *guard = Some(Session { handle, rx, last: millis() });
+    info!("update: receiving {len} bytes, compressed {packed:?}; heap {}", unsafe { sys::esp_get_free_heap_size() });
+    *guard = Some(Session { handle, rx, inflate, last: millis() });
     Ok(Step::Ready)
 }
 

@@ -112,6 +112,11 @@ class SettingsActivity : Activity() {
                 .setNegativeButton("Cancel", null)
                 .show()
         }
+        val travel = Store.travelMs
+        UiKit.row(card, R.drawable.ic_swap, "Headlamp travel time",
+            travel?.let { "%.1f s for one way up or down. Sets how long a wink holds and how fast alternate flips.".format(it / 1000f) }
+                ?: "Connect once to read it. Needs module firmware 0.3.0.",
+            chevron = travel != null, onClick = if (travel == null) null else ({ chooseTravel(travel) }))
         val lock = Store.driveLock
         UiKit.switchRow(card, R.drawable.ic_lock, "Drive lock",
             when (lock) {
@@ -135,6 +140,25 @@ class SettingsActivity : Activity() {
                 .setNegativeButton("Cancel", null)
                 .show()
         }
+    }
+
+    /** 0.3 to 3.0 s in steps of 0.1. */
+    private fun chooseTravel(current: Int) {
+        val steps = (Protocol.TRAVEL_MIN..Protocol.TRAVEL_MAX step 100).toList()
+        val picker = NumberPicker(this).apply {
+            minValue = 0
+            maxValue = steps.size - 1
+            displayedValues = steps.map { "%.1f s".format(it / 1000f) }.toTypedArray()
+            value = steps.indexOf((current + 50) / 100 * 100).coerceAtLeast(0)
+            wrapSelectorWheel = false
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Headlamp travel time")
+            .setMessage("Film the headlamps going up and down once and take the slowest way. Too short, and they turn around before they arrive.")
+            .setView(picker)
+            .setPositiveButton("OK") { _, _ -> WinkService.run(this, Protocol.travel(steps[picker.value])) }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun label(s: Int) = if (s < 60 || s % 60 != 0) "$s s" else "${s / 60} min"
@@ -184,7 +208,7 @@ class SettingsActivity : Activity() {
     private fun about() {
         val card = UiKit.section(list, "About")
         val app = try { packageManager.getPackageInfo(packageName, 0).versionName } catch (_: Exception) { "?" }
-        UiKit.row(card, R.drawable.ic_info, "Versions", "App $app · firmware ${Store.version ?: "unknown (connect once)"}")
+        UiKit.row(card, R.drawable.ic_info, "Versions", "App $app · LH ${Store.version ?: "unknown (connect once)"} · RH ${Store.rhVersion ?: "unknown"}")
         UiKit.row(card, R.drawable.ic_code, "Source code", "github.com/dwzg/probe-wink", chevron = true) {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/dwzg/probe-wink")))
         }

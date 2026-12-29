@@ -67,6 +67,9 @@ pub enum Message {
     Sleep,
     /// Slave → master: relay state, on-time limit, supply state.
     Status { relay_on: bool, limit_tripped: bool, supply: SupplyState },
+    /// Slave → master, with every status: rail in 0.1 V (255 = unknown) and
+    /// firmware version. Since 0.3.0; older masters drop it.
+    Info { rail_dv: u8, version: [u8; 3] },
     /// Slave → master: your epoch is not newer than `last_epoch`.
     StaleEpoch { last_epoch: u32 },
 }
@@ -106,6 +109,7 @@ fn encode_msg(msg: Message) -> (u8, [u8; 4]) {
             (4, [relay_on as u8, limit_tripped as u8, supply as u8, 0])
         }
         Message::StaleEpoch { last_epoch } => (5, last_epoch.to_le_bytes()),
+        Message::Info { rail_dv, version: [a, b, c] } => (6, [rail_dv, a, b, c]),
     }
 }
 
@@ -130,6 +134,7 @@ fn decode_msg(kind: u8, p: [u8; 4]) -> Option<Message> {
             },
         },
         5 => Message::StaleEpoch { last_epoch: u32::from_le_bytes(p) },
+        6 => Message::Info { rail_dv: p[0], version: [p[1], p[2], p[3]] },
         _ => return None,
     })
 }
@@ -138,7 +143,7 @@ fn decode_msg(kind: u8, p: [u8; 4]) -> Option<Message> {
 fn allowed(sender: Role, msg: &Message) -> bool {
     match msg {
         Message::Relay { .. } | Message::Ping | Message::Sleep => sender == Role::Master,
-        Message::Status { .. } | Message::StaleEpoch { .. } => sender == Role::Slave,
+        Message::Status { .. } | Message::Info { .. } | Message::StaleEpoch { .. } => sender == Role::Slave,
     }
 }
 
@@ -345,6 +350,7 @@ mod tests {
         let msgs = [
             (Role::Master, Message::Relay { on: true, in_ms: 100 }),
             (Role::Master, Message::Relay { on: false, in_ms: 0 }),
+            (Role::Slave, Message::Info { rail_dv: 126, version: [0, 3, 0] }),
             (Role::Master, Message::Ping),
             (Role::Master, Message::Sleep),
             (

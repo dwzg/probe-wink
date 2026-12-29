@@ -19,6 +19,8 @@ class Updater(private val context: Context, private val fw: Firmware, private va
     private val main = Handler(Looper.getMainLooper())
     private var link: WinkLink? = null
     private var over = false
+    private var transfer = fw.Transfer(compressed = false)
+    private var writes = 0
     private val silence = Runnable { finish(Coupler.Result.FAILED, "The module stopped answering. It keeps its current firmware.") }
 
     fun start(address: String) {
@@ -38,7 +40,7 @@ class Updater(private val context: Context, private val fw: Firmware, private va
                         begun = true
                         this@Updater.link?.fast()
                         watch()
-                        this@Updater.link?.writeUpdate(fw.begin()) { if (!it) refused() }
+                        begin(compressed = this@Updater.link?.fastUpdate == true)
                     }
                     notice is Notice.Ota && notice.status == "ready" -> send(0)
                     notice is Notice.Ota && notice.status == "done" -> {
@@ -47,6 +49,8 @@ class Updater(private val context: Context, private val fw: Firmware, private va
                         this@Updater.link?.close()
                         verify(address)
                     }
+                    // Unpacking needs memory the module may not have: send it plain.
+                    notice is Notice.Error && notice.reason == "no memory" -> begin(compressed = false)
                     notice is Notice.Error && begun -> finish(Coupler.Result.FAILED, describeError(notice))
                 }
             }
@@ -63,21 +67,28 @@ class Updater(private val context: Context, private val fw: Firmware, private va
         link = null
     }
 
+    private fun begin(compressed: Boolean) {
+        transfer = fw.Transfer(compressed)
+        link?.writeUpdate(transfer.begin()) { if (!it) refused() }
+    }
+
     private fun send(offset: Int) {
         if (over) return
         val l = link ?: return
         watch()
-        if (offset >= fw.image.size) {
+        if (offset >= transfer.size) {
             ui.onProgress(Coupler.Result.RUNNING, "Checking the firmware on the module…")
-            l.writeUpdate(fw.end()) { if (!it) refused() }
+            l.writeUpdate(transfer.end()) { if (!it) refused() }
             return
         }
-        val chunk = fw.data(offset, l.maxWrite)
+        val chunk = transfer.data(offset, l.maxWrite)
         val next = offset + chunk.size - 5
-        l.writeUpdate(chunk) { ok ->
+        // Every fifth write waits for the module, so it is never flooded.
+        val ack = !l.fastUpdate || ++writes % 5 == 0 || next >= transfer.size
+        l.writeUpdate(chunk, ack) { ok ->
             if (!ok) return@writeUpdate refused()
-            val percent = (next * 100L / fw.image.size).toInt()
-            if (percent != (offset * 100L / fw.image.size).toInt()) ui.onProgress(Coupler.Result.RUNNING, "Sending… $percent %")
+            val percent = (next * 100L / transfer.size).toInt()
+            if (percent != (offset * 100L / transfer.size).toInt()) ui.onProgress(Coupler.Result.RUNNING, "Sending… $percent %")
             send(next)
         }
     }

@@ -10,6 +10,8 @@ rustflags = ["--cfg", "espidf_time64"]
 
 [unstable]
 build-std = ["std", "panic_abort"]
+# Leaves out std's backtraces, which show nothing on the chip. The host tests need panic-unwind.
+build-std-features = ["optimize_for_size", "panic-unwind"]
 
 [env]
 MCU = "esp32c3"

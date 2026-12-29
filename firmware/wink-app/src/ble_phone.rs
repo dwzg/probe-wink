@@ -136,7 +136,9 @@ pub fn start(events: SyncSender<Event>, side: Side) -> anyhow::Result<Phone> {
 
     let update = service.lock().create_characteristic(
         UPDATE_UUID,
-        NimbleProperties::WRITE | NimbleProperties::WRITE_ENC,
+        // Writes without a response are for the image data. Their presence tells
+        // the app that compressed images work too (0.3.0 and later).
+        NimbleProperties::WRITE | NimbleProperties::WRITE_NO_RSP | NimbleProperties::WRITE_ENC,
     );
     let update_events = events.clone();
     update.lock().on_write(move |args| {
@@ -149,7 +151,7 @@ pub fn start(events: SyncSender<Event>, side: Side) -> anyhow::Result<Phone> {
         let ok = match ota::on_write(args.recv_data()) {
             Ok(Some(req)) => {
                 // 7.5-15 ms interval: about four times faster than the usual default.
-                if matches!(req, ota::Request::Begin(_)) {
+                if matches!(req, ota::Request::Begin { .. }) {
                     let r = BLEDevice::take().get_server().update_conn_params(desc.conn_handle(), 6, 12, 0, 400);
                     if let Err(e) = r {
                         info!("update: phone keeps its connection interval ({e:?})");

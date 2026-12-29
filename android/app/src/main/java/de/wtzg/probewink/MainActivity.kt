@@ -44,12 +44,15 @@ class MainActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        visible = true
         Store.listen(render)
         askPermissions()
         render()
+        if (Store.isSetUp && hasBluetooth(this) && Store.link == Link.DISCONNECTED) WinkService.connect(this)
     }
 
     override fun onStop() {
+        visible = false
         Store.unlisten(render)
         super.onStop()
     }
@@ -106,7 +109,7 @@ class MainActivity : Activity() {
             text = r
         }
         findViewById<TextView>(R.id.lh_status).text = when {
-            link == Link.CONNECTED -> "Connected"
+            link == Link.CONNECTED -> listOfNotNull("Connected", Store.lhVolts?.let { "$it V" }).joinToString("\n")
             lastSeen() != null -> "Seen ${lastSeen()}"
             else -> "Not reached yet"
         }
@@ -115,29 +118,37 @@ class MainActivity : Activity() {
         findViewById<TextView>(R.id.rh_status).text = when {
             fp == null -> "Unknown"
             !coupled -> "Not coupled"
-            Store.rhSeen == true -> "Coupled, in range"
-            Store.rhSeen == false -> "Coupled, not heard"
+            link != Link.CONNECTED -> "Coupled"
+            Store.rhSeen == false -> "Not answering"
+            Store.rhSeen == true -> listOfNotNull(
+                Store.rhLink?.let { if (it < 80) "Weak link ($it %)" else "Link $it %" } ?: "In range",
+                Store.rhVolts?.let { "$it V" },
+                "Firmware differs".takeIf { Store.rhVersion != null && Store.version != null && Store.rhVersion != Store.version },
+            ).joinToString("\n")
             else -> "Coupled"
         }
 
         // actions
         val running = s == "wink" || s == "alternating"
         val live = link == Link.CONNECTED
+        val rhGone = live && coupled && Store.rhSeen == false
         for ((action, v) in tiles) {
             val needsRh = action == Action.WINK_RH || action == Action.WINK_BOTH || action == Action.ALTERNATE
             val enabled = setUp && (action == Action.STOP || !(live && running)) &&
-                !(needsRh && fp == "") && !(action == Action.ALTERNATE && live && s == "resting")
+                !(needsRh && (fp == "" || rhGone)) && !(action == Action.ALTERNATE && live && s == "resting")
             v.isEnabled = enabled
             v.alpha = if (enabled) 1f else 0.45f
         }
         findViewById<TextView>(R.id.act_alt_sub).text = when {
             fp == "" -> "Not coupled"
+            rhGone -> "RH not answering"
             s == "resting" -> "Resting"
             else -> "${Store.altSeconds} s"
         }
-        if (fp == "") {
-            findViewById<TextView>(R.id.act_rh_sub).text = "Not coupled"
-            findViewById<TextView>(R.id.act_both_sub).text = "Not coupled"
+        if (fp == "" || rhGone) {
+            val why = if (rhGone) "Not answering" else "Not coupled"
+            findViewById<TextView>(R.id.act_rh_sub).text = why
+            findViewById<TextView>(R.id.act_both_sub).text = why
         } else {
             findViewById<TextView>(R.id.act_rh_sub).text = "Right lamp"
             findViewById<TextView>(R.id.act_both_sub).text = "Flip and return"
@@ -154,6 +165,10 @@ class MainActivity : Activity() {
         Store.stateAt.takeIf { it > 0 }?.let { SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(it)) }
 
     companion object {
+        /** The control screen is showing: the service keeps the connection. */
+        var visible = false
+            private set
+
         fun neededPermissions(): List<String> = buildList {
             add(Manifest.permission.BLUETOOTH_CONNECT)
             add(Manifest.permission.BLUETOOTH_SCAN)

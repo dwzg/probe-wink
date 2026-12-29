@@ -9,6 +9,7 @@ import java.util.UUID
  * - Command characteristic: write (with response), ASCII text, at most 32 bytes.
  * - State characteristic: read + notify, ASCII text: a state word, or
  *   `error: <reason>` (`error: resting <s>`), `remote: <status>`, `version: <x.y.z>`,
+ *   `lh: <V>`, `rh: <V> <version> <link %>` (`?` = unknown) or `rh: silent`, `travel: <ms>`, `boot: <reason>`,
  *   `build: <8 hex>`, `ota: ready|done`, `drivelock: on|off`, `side: lh|rh`, `link: coupled <fp> [rh-ok|rh-silent]` / `link: not coupled`.
  * - Key characteristic: write 32 bytes to couple (both modules get the same key).
  * - Update characteristic: firmware update, see [Firmware] and firmware/wink-app/src/ota.rs.
@@ -52,6 +53,12 @@ object Protocol {
 
     fun alt(seconds: Int) = "ALT ${seconds.coerceIn(1, ALT_MAX_S)}"
 
+    /** Lamp travel times the module accepts, ms (config.rs: TRAVEL_RANGE_MS). */
+    const val TRAVEL_MIN = 300
+    const val TRAVEL_MAX = 3000
+
+    fun travel(ms: Int) = "TRAVEL ${ms.coerceIn(TRAVEL_MIN, TRAVEL_MAX)}"
+
     fun driveLock(on: Boolean) = if (on) "DRIVELOCK ON" else "DRIVELOCK OFF"
 }
 
@@ -80,12 +87,21 @@ sealed interface Notice {
     data class Build(val build: String) : Notice
     /** Firmware update: `ready` (send the image) or `done` (restarting into it). */
     data class Ota(val status: String) : Notice
+    /** Supply voltage at the LH module; null = unknown. */
+    data class LhInfo(val volts: String?) : Notice
+    /** The RH module as the LH module sees it. Null = unknown (its firmware is older than 0.3.0, or just started). */
+    data class RhInfo(val reachable: Boolean, val volts: String? = null, val version: String? = null, val linkPercent: Int? = null) : Notice
+    data class Travel(val ms: Int) : Notice
+    /** Why the module last started. */
+    data class Boot(val reason: String) : Notice
     data class DriveLock(val on: Boolean) : Notice
     data class SideIs(val side: Side) : Notice
     /** `fingerprint` null = not coupled; `rhSeen` only from the LH module. */
     data class Link(val fingerprint: String?, val rhSeen: Boolean? = null) : Notice
     data class Unknown(val text: String) : Notice
 }
+
+private fun String.known() = takeIf { it != "?" }
 
 private val RESTING = Regex("""^resting (\d+)$""")
 
@@ -103,6 +119,14 @@ fun parseNotice(raw: String): Notice {
         t.startsWith("version:") -> Notice.Version(t.removePrefix("version:").trim())
         t.startsWith("build:") -> Notice.Build(t.removePrefix("build:").trim())
         t.startsWith("ota:") -> Notice.Ota(t.removePrefix("ota:").trim())
+        t.startsWith("lh:") -> Notice.LhInfo(t.removePrefix("lh:").trim().known())
+        t == "rh: silent" -> Notice.RhInfo(false)
+        t.startsWith("rh:") -> {
+            val p = t.removePrefix("rh:").trim().split(" ")
+            Notice.RhInfo(true, p.getOrNull(0)?.known(), p.getOrNull(1)?.known(), p.getOrNull(2)?.toIntOrNull())
+        }
+        t.startsWith("travel:") -> t.removePrefix("travel:").trim().toIntOrNull()?.let { Notice.Travel(it) } ?: Notice.Unknown(t)
+        t.startsWith("boot:") -> Notice.Boot(t.removePrefix("boot:").trim())
         t == "drivelock: on" -> Notice.DriveLock(true)
         t == "drivelock: off" -> Notice.DriveLock(false)
         t == "side: lh" -> Notice.SideIs(Side.LH)
@@ -139,6 +163,7 @@ fun describeError(e: Notice.Error): String = when (e.reason) {
     "undervoltage" -> "Refused: supply voltage too low."
     "engine running" -> "Refused: the engine is running and the drive lock is on."
     "not coupled" -> "Refused: the modules are not coupled yet. Couple them in Settings."
+    "rh silent" -> "Refused: the RH module does not answer. Flick the headlamp switch to wake both; if that does not help, check its fuse and plug."
     "updating" -> "Refused: a firmware update is running."
     "use the LH module" -> "This is the RH module. Commands go to the LH module."
     else -> "Refused: ${e.reason}."

@@ -74,6 +74,8 @@ pub enum Reject {
     EngineRunning,
     /// Needs the RH module but the modules are not coupled.
     NotCoupled,
+    /// Needs the RH module but it does not answer.
+    RhSilent,
 }
 
 impl Reject {
@@ -86,6 +88,7 @@ impl Reject {
             Reject::NotMine => "not a mode command",
             Reject::EngineRunning => "engine running",
             Reject::NotCoupled => "not coupled",
+            Reject::RhSilent => "rh silent",
         }
     }
 }
@@ -112,6 +115,11 @@ impl Controller {
 
     pub fn timing(&self) -> &Timing {
         &self.t
+    }
+
+    /// Set the travel time T. Applies from the next wink or alternation.
+    pub fn set_travel_ms(&mut self, ms: u32) {
+        self.t.travel_ms = ms;
     }
 
     /// Apply a command. On success the new mode is in effect immediately.
@@ -147,7 +155,7 @@ impl Controller {
                 self.mode = Mode::Alt { start: now, period, phases };
                 Ok(())
             }
-            Command::PairRemote | Command::ForgetRemote | Command::Status | Command::DriveLock(_) | Command::Uncouple => {
+            Command::PairRemote | Command::ForgetRemote | Command::Status | Command::DriveLock(_) | Command::Travel(_) | Command::Uncouple => {
                 Err(Reject::NotMine)
             }
         }
@@ -278,6 +286,17 @@ mod tests {
             assert_eq!(c.tick(1000 + HOLD), Relays::OFF);
             assert_eq!(c.status(), Status::Idle);
         }
+    }
+
+    #[test]
+    fn travel_time_can_be_set() {
+        let mut c = c();
+        c.set_travel_ms(1500);
+        c.command(0, Command::Wink(Side::Left)).unwrap();
+        assert_eq!(c.tick(1999), L);
+        assert_eq!(c.tick(2000), Relays::OFF);
+        c.command(3000, Command::Alt { secs: 8 }).unwrap();
+        assert_eq!(c.alt_end(), Some(3000 + 4 * 1950));
     }
 
     #[test]

@@ -101,7 +101,7 @@ The firmware values (`firmware/wink-core/src/config.rs`):
 
 | Setting           | Value                                     |
 |-------------------|-------------------------------------------|
-| T (`travel_ms`)   | 800 ms, a placeholder until measured      |
+| T (`travel_ms`)   | 800 ms until set in the app (300–3000 ms) |
 | Wink hold         | T + 500 ms dwell                          |
 | Half-period P     | max(1200 ms, ⌈1.3 × T⌉)                   |
 | Alternation       | `ALT n` runs ⌊n · 1000 / P⌋ whole phases (at least one), LH first; n is capped at 10 s |
@@ -160,7 +160,7 @@ switch changes.
   relay on, no mode running and no remote pairing, the master tells the slave
   to sleep and both deep-sleep. The slave also sleeps on its own 15 min after
   the last valid frame from the master. While awake, the master pings it every
-  5 s.
+  second. No answer for 3.5 s: commands that need RH are refused.
 - **Waking.** Before sleeping, each module checks both command lines and arms a
   wake on the dead one(s):
 

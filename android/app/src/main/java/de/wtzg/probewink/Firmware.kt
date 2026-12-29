@@ -31,8 +31,24 @@ class Firmware private constructor(val image: ByteArray, val version: String, va
         private fun u32(op: Int, v: Int) = ByteArray(5) { if (it == 0) op.toByte() else (v ushr (8 * (it - 1))).toByte() }
     }
 
-    /** Writes to the update characteristic; first byte = operation (firmware `ota.rs`). */
-    fun begin() = u32(1, image.size)
-    fun data(offset: Int, maxWrite: Int) = u32(2, offset) + image.copyOfRange(offset, minOf(offset + maxWrite - 5, image.size))
-    fun end() = byteArrayOf(3)
+    /** Raw deflate of the image, about 40 % smaller. */
+    private val deflated by lazy {
+        val d = java.util.zip.Deflater(9, true)
+        d.setInput(image)
+        d.finish()
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(65536)
+        while (!d.finished()) out.write(buf, 0, d.deflate(buf))
+        d.end()
+        out.toByteArray()
+    }
+
+    /** What goes over the air: writes to the update characteristic, first byte = operation (firmware `ota.rs`). */
+    inner class Transfer(private val compressed: Boolean) {
+        private val bytes = if (compressed) deflated else image
+        val size get() = bytes.size
+        fun begin() = if (compressed) u32(4, image.size) + u32(0, size).drop(1) else u32(1, size)
+        fun data(offset: Int, maxWrite: Int) = u32(2, offset) + bytes.copyOfRange(offset, minOf(offset + maxWrite - 5, size))
+        fun end() = byteArrayOf(3)
+    }
 }

@@ -94,22 +94,39 @@ class ProtocolTest {
         val fw = Firmware.parse(firmwareFile())
         assertEquals("0.2.0", fw.version)
         assertEquals("d0d7dee5", fw.build)          // bytes 176..180
-        assertEquals(listOf<Byte>(1, 0xD0.toByte(), 7, 0, 0), fw.begin().toList())
+        assertEquals(listOf<Byte>(1, 0xD0.toByte(), 7, 0, 0), fw.Transfer(false).begin().toList())
     }
+
+    /** Put the chunks back together, checking size, operation and offset. */
+    private fun receive(t: Firmware.Transfer): ByteArray {
+        var got = ByteArray(0)
+        while (got.size < t.size) {
+            val c = t.data(got.size, 512)
+            assertTrue(c.size <= 512)
+            assertEquals(2, c[0].toInt())
+            assertEquals(got.size, le(c, 1))
+            got += c.copyOfRange(5, c.size)
+        }
+        return got
+    }
+
+    private fun le(b: ByteArray, at: Int) = (0..3).fold(0) { v, i -> v or ((b[at + i].toInt() and 0xff) shl (8 * i)) }
 
     @Test fun firmwareChunksCoverTheImage() {
         val fw = Firmware.parse(firmwareFile())
-        var at = 0
-        var got = ByteArray(0)
-        while (at < fw.image.size) {
-            val c = fw.data(at, 512)
-            assertTrue(c.size <= 512)
-            assertEquals(2, c[0].toInt())
-            assertEquals(at, (1..4).fold(0) { v, i -> v or ((c[i].toInt() and 0xff) shl (8 * (i - 1))) })
-            got += c.copyOfRange(5, c.size)
-            at = got.size
-        }
-        assertTrue(got.contentEquals(fw.image))
+        assertTrue(receive(fw.Transfer(false)).contentEquals(fw.image))
+    }
+
+    @Test fun compressedFirmwareUnpacksToTheImage() {
+        val fw = Firmware.parse(firmwareFile(50_000))
+        val t = fw.Transfer(true)
+        val b = t.begin()
+        assertEquals(listOf(9, 4, 50_000, t.size), listOf(b.size, b[0].toInt(), le(b, 1), le(b, 5)))
+        val inf = java.util.zip.Inflater(true)
+        inf.setInput(receive(t))
+        val out = ByteArray(60_000)
+        assertEquals(50_000, inf.inflate(out))
+        assertTrue(inf.finished() && out.copyOf(50_000).contentEquals(fw.image))
     }
 
     @Test fun wrongOrDamagedFirmwareIsRefused() {
@@ -132,5 +149,17 @@ class ProtocolTest {
         assertEquals(listOf("0.3.0", "Notes", "https://x/fw.bin", "https://x/app.apk"), listOf(r.version, r.notes, r.url, r.apkUrl))
         assertEquals(listOf(true, true, false, false, false), listOf("0.2.9", "0.2.10", "0.3.0", "0.3.1", "1.0.0").map { r.newerThan(it) })
         assertEquals(null, Release.parse("""{"tag_name":"v1","assets":[]}"""))
+    }
+
+    @Test fun statusOfBothModules() {
+        assertEquals(Notice.LhInfo("12.6"), parseNotice("lh: 12.6"))
+        assertEquals(Notice.LhInfo(null), parseNotice("lh: ?"))
+        assertEquals(Notice.RhInfo(true, "12.5", "0.3.0", 97), parseNotice("rh: 12.5 0.3.0 97"))
+        assertEquals(Notice.RhInfo(true, null, null, null), parseNotice("rh: ? ? ?"))
+        assertEquals(Notice.RhInfo(false), parseNotice("rh: silent"))
+        assertEquals(Notice.Boot("headlamp switch"), parseNotice("boot: headlamp switch"))
+        assertEquals(Notice.Travel(1200), parseNotice("travel: 1200"))
+        assertEquals("TRAVEL 300", Protocol.travel(0))
+        assertEquals("TRAVEL 3000", Protocol.travel(9999))
     }
 }
