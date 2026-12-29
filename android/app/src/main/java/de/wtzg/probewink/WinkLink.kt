@@ -95,7 +95,12 @@ class WinkLink(private val context: Context, private val events: Events) {
         if (ready) enqueue(op) else pending.addLast(op)
     }
 
-    fun close() {
+    fun close() = shutDown(null)
+
+    /** One event with the reason, so that nobody sees a nameless disconnect first. */
+    private fun shutDown(problem: String?) {
+        val report = ready || address != null
+        ready = false
         main.removeCallbacks(connectTimeout)
         gatt?.let {
             try { it.disconnect() } catch (_: Exception) {}
@@ -109,8 +114,7 @@ class WinkLink(private val context: Context, private val events: Events) {
         failAll(ops)
         current?.let { finish(it, false) }
         current = null
-        if (ready || address != null) events.onLink(Link.DISCONNECTED, null)
-        ready = false
+        if (report) events.onLink(Link.DISCONNECTED, problem)
     }
 
     // ---- connection
@@ -137,11 +141,8 @@ class WinkLink(private val context: Context, private val events: Events) {
 
     private fun fail(problem: String) {
         Store.log("link failed: $problem")
-        val keepAddress = address
-        close()
-        address = keepAddress
+        shutDown(problem)
         failAll(pending)
-        events.onLink(Link.DISCONNECTED, problem)
     }
 
     private fun failAll(q: ArrayDeque<Op>) {
@@ -183,11 +184,11 @@ class WinkLink(private val context: Context, private val events: Events) {
                             main.postDelayed({ open() }, 600)
                         } else {
                             Store.log("disconnected (status $status)")
-                            failAll(pending)
                             events.onLink(
                                 Link.DISCONNECTED,
-                                if (!wasReady && status != 0) "Connection failed (status $status)." else null,
+                                if (!wasReady) "Connection failed (status $status)." else null,
                             )
+                            failAll(pending)
                         }
                     }
                 }

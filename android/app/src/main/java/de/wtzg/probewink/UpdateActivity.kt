@@ -33,9 +33,15 @@ class UpdateActivity : Activity() {
         val list = findViewById<LinearLayout>(R.id.list)
         UiKit.note(list,
             "Flick the headlamp switch once to wake the modules, and keep this screen open near the car. " +
-                "Each module takes 1 to 3 minutes. If something goes wrong, it keeps its old firmware.", top = 4)
+                "Each module takes about a minute. If something goes wrong, it keeps its old firmware.", top = 4)
         val source = UiKit.section(list, "Firmware")
-        releaseRow = UiKit.row(source, R.drawable.ic_info, "Latest version", "Checking…") { if (!busy) check() }
+        releaseRow = UiKit.row(source, R.drawable.ic_info, "Latest version", "Checking…") {
+            if (!busy) {
+                fromFile = false
+                fileRow.summary("For your own builds (.bin)")
+                check()
+            }
+        }
         val app = packageManager.getPackageInfo(packageName, 0).versionName ?: "0"
         appRow = UiKit.row(source, R.drawable.ic_widgets, "This app", app) {
             // The browser downloads the APK; Android then asks whether to install it.
@@ -97,14 +103,15 @@ class UpdateActivity : Activity() {
             release = r
             val app = packageManager.getPackageInfo(packageName, 0).versionName ?: "0"
             appRow.summary(if (r?.apkUrl != null && r.newerThan(app)) "$app · tap to get ${r.version}, best before updating the modules" else app)
-            releaseRow.summary(when {
-                problem != null -> problem
-                r == null -> "Nothing released yet"
-                else -> listOf("${r.version} (installed: LH ${Store.version ?: "unknown"}, RH ${Store.rhVersion ?: "unknown"})", r.notes).filter { it.isNotEmpty() }.joinToString("\n\n")
-            })
+            if (r != null) describe(r) else releaseRow.summary(problem ?: "Nothing released yet")
             enable()
         }
     }
+
+    private fun describe(r: Release) = releaseRow.summary(
+        listOf("${r.version} (installed: LH ${Store.version ?: "unknown"}, RH ${Store.rhVersion ?: "unknown"})", r.notes)
+            .filter { it.isNotEmpty() }.joinToString("\n\n"),
+    )
 
     private fun choose() {
         if (busy) return
@@ -166,7 +173,10 @@ class UpdateActivity : Activity() {
             override fun onProgress(result: Coupler.Result, detail: String) {
                 row.summary(detail)
                 UiKit.status(row, result)
-                if (result == Coupler.Result.OK) next(sides.drop(1))
+                if (result == Coupler.Result.OK) {
+                    release?.let { describe(it) }
+                    next(sides.drop(1))
+                }
                 if (result == Coupler.Result.FAILED) stopped("Try again")
             }
         }).also { it.start(address(side)!!) }

@@ -21,7 +21,8 @@ impl AwakeTimer {
         self
     }
 
-    /// A command arrived (or, on the slave, any valid frame from the master).
+    /// A command arrived or the headlamp switch changed (on the slave also: any
+    /// valid frame from the master).
     pub fn activity(&mut self, now: Millis) {
         self.first = None;
         if now > self.last_activity {

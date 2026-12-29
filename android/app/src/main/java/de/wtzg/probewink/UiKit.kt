@@ -131,6 +131,8 @@ object UiKit {
 
     /** Trailing status for progress rows: spinner, check or warning. */
     fun status(row: Row, kind: Coupler.Result?) {
+        // Keep a running spinner: a new one would start its animation over.
+        if (kind == Coupler.Result.RUNNING && row.end.getChildAt(0) is ProgressBar) return
         val ctx = row.view.context
         row.end.removeAllViews()
         val v: View = when (kind) {

@@ -47,17 +47,20 @@ pub fn check(desc: &BLEConnDesc) {
     }
 }
 
-/// Reopens the window when the headlamp switch changes while awake.
+/// Notices a change of the headlamp switch while awake; reopens the pairing window.
 #[derive(Default)]
 pub struct SwitchWatch {
     last: Option<(bool, bool)>,
 }
 
 impl SwitchWatch {
-    /// `pins` as from `Board::sense_pins`; call from the control loop.
-    pub fn poll(&mut self, now: Millis, pins: (bool, bool)) {
-        if self.last.replace(pins).is_some_and(|l| l != pins) {
+    /// `pins` as from `Board::sense_pins`; call from the control loop. Returns
+    /// whether the switch changed.
+    pub fn poll(&mut self, now: Millis, pins: (bool, bool)) -> bool {
+        let changed = self.last.replace(pins).is_some_and(|l| l != pins);
+        if changed {
             OPEN_UNTIL.store(seconds(now) + WINDOW_S, Ordering::Relaxed);
         }
+        changed
     }
 }

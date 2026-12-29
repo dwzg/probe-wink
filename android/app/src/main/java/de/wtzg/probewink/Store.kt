@@ -130,7 +130,20 @@ object Store {
         changed(widgets = n !is Notice.LhInfo && n !is Notice.RhInfo)
     }
 
-    fun clearReply() = edit { remove("reply") }
+    fun clearReply() {
+        if (lastReply == null) return
+        edit { remove("reply") }
+        changed()
+    }
+
+    /** A module told its version to the updater, which has its own connection. */
+    fun setVersion(moduleAddress: String, version: String) {
+        when (moduleAddress) {
+            address -> edit { putString("version", version) }
+            rhAddress -> edit { putString("rh_version", version) }
+        }
+        changed()
+    }
 
     /** After coupling: what the LH module will report. */
     fun setCoupled(fingerprint: String?) {
@@ -155,6 +168,9 @@ object Store {
         logLines.clear()
         changed()
     }
+
+    /** Everything stored except the measurements, which change every few seconds. */
+    fun settled(): Map<String, *> = prefs.all - setOf("lh_volts", "rh_volts", "rh_link", "state_at")
 
     // ---- change notification
     fun listen(l: () -> Unit) = listeners.add(l)

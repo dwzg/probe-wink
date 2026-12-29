@@ -55,7 +55,8 @@ class WinkService : Service(), WinkLink.Events {
 
     private val main = Handler(Looper.getMainLooper())
     private lateinit var link: WinkLink
-    private val idle = Runnable { if (MainActivity.visible) rest() else stopNow("idle") }
+    private val idle = Runnable { if (MainActivity.visible && Store.link == Link.CONNECTED) rest() else stopNow("idle") }
+    private val failed = Runnable { stopNow("link failed") }
 
     /** Disconnect after a while without commands, but not while the control screen is open. */
     private fun rest() {
@@ -89,6 +90,10 @@ class WinkService : Service(), WinkLink.Events {
             stopNow("no permission")
             return START_NOT_STICKY
         }
+        // A new request right after a failure: do not stop under it.
+        main.removeCallbacks(failed)
+        // An old refusal says nothing about now.
+        Store.clearReply()
         val address = Store.address
         if (address == null) {
             Store.setProblem("Open the app and choose your module first.")
@@ -102,7 +107,6 @@ class WinkService : Service(), WinkLink.Events {
                 if (a == Action.ALTERNATE) Protocol.alt(Store.altSeconds) else a.command
             } ?: raw
             if (cmd != null && cmd.length <= Protocol.MAX_LEN) {
-                Store.clearReply()
                 link.send(cmd)
             }
         }
@@ -117,7 +121,7 @@ class WinkService : Service(), WinkLink.Events {
         } else if (problem != null) {
             // A failed attempt: no point keeping the service around.
             main.removeCallbacks(idle)
-            main.postDelayed({ stopNow("link failed") }, 500)
+            main.postDelayed(failed, 500)
         }
     }
 
@@ -129,6 +133,7 @@ class WinkService : Service(), WinkLink.Events {
     private fun stopNow(why: String) {
         Store.log("service stopping: $why")
         main.removeCallbacks(idle)
+        main.removeCallbacks(failed)
         if (::link.isInitialized) link.close()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()

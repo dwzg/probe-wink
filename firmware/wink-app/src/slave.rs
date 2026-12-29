@@ -41,7 +41,7 @@ impl Slave {
         let mut hb = HeartbeatWatchdog::new(TIMING.heartbeat_timeout_ms);
         let mut limit = OnTimeLimiter::new(TIMING.relay_max_on_ms);
         let mut supply = SupplyGuard::new(SUPPLY);
-        let mut awake = telemetry::awake_timer();
+        let mut awake = telemetry::awake_timer(self.board.sense_pins());
         let mut last_reported: Option<(bool, bool, SupplyState)> = None;
         let mut last_stale_reply: Option<Millis> = None;
         let mut sleep_requested = false;
@@ -156,7 +156,9 @@ impl Slave {
             }
 
             ota.poll(now);
-            switch.poll(now, self.board.sense_pins());
+            if switch.poll(now, self.board.sense_pins()) {
+                awake.activity(now);
+            }
             if ota.keeps_awake() {
                 // Our own awake window takes over after the update.
                 sleep_requested = false;

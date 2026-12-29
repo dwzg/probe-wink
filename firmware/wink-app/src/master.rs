@@ -76,7 +76,7 @@ impl Master {
             supply: SupplyGuard::new(SUPPLY),
             sync: RelaySync::new(&TIMING),
             decoder: PressDecoder::new(REMOTE_TIMING),
-            awake: telemetry::awake_timer(),
+            awake: telemetry::awake_timer(self.board.sense_pins()),
             // Slave frames: in-memory replay protection only (see README).
             slave_rx: ReplayGuard::from_persisted(0),
             slave_fault: None,
@@ -174,7 +174,9 @@ impl Master {
             }
 
             st.ota.poll(now);
-            st.switch.poll(now, self.board.sense_pins());
+            if st.switch.poll(now, self.board.sense_pins()) {
+                st.awake.activity(now);
+            }
 
             let busy = st.ctl.is_running() || lh || want.rh || self.remote.pairing() || st.ota.keeps_awake();
             if st.awake.should_sleep(now, busy) {

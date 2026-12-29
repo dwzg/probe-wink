@@ -14,7 +14,9 @@ import android.widget.NumberPicker
 class SettingsActivity : Activity() {
 
     private lateinit var list: LinearLayout
-    private val render: () -> Unit = { build() }
+    private var shown: Map<String, *>? = null
+    /** Only when something changed: replacing the rows swallows a tap in progress. */
+    private val render: () -> Unit = { if (Store.settled() != shown) build() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -36,6 +38,7 @@ class SettingsActivity : Activity() {
     }
 
     private fun build() {
+        shown = Store.settled()
         val scrollY = (list.parent as? android.view.View)?.scrollY ?: 0
         list.removeAllViews()
         modules()

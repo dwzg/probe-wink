@@ -4,7 +4,7 @@
 
 The modules sleep almost all the time. A headlamp switch change wakes both of
 them for 15 minutes: flick the lamps up, or turn to the 4th position (lamps up,
-lights off). Each command restarts the 15 minutes. The phone and the remote can
+lights off). Each command and each switch change restarts the 15 minutes. The phone and the remote can
 only reach the LH module while it is awake.
 
 ## Phone

@@ -32,6 +32,7 @@ class Updater(private val context: Context, private val fw: Firmware, private va
         var sent = false
         val l = WinkLink(context, object : WinkLink.Events {
             override fun onLink(link: Link, problem: String?) {
+                if (link == Link.CONNECTED && !over) watch()
                 if (link == Link.DISCONNECTED && !over && !sent) finish(Coupler.Result.FAILED, problem ?: "Connection lost. The module keeps its current firmware.")
             }
 
@@ -39,7 +40,10 @@ class Updater(private val context: Context, private val fw: Firmware, private va
                 if (over) return
                 when {
                     // STATUS sends the version before the build.
-                    notice is Notice.Version && !begun -> fast = Protocol.fastUpdate(notice.version)
+                    notice is Notice.Version && !begun -> {
+                        fast = Protocol.fastUpdate(notice.version)
+                        Store.setVersion(address, notice.version)
+                    }
                     notice is Notice.Build && !begun -> {
                         if (notice.build == fw.build) return finish(Coupler.Result.OK, "Already runs ${fw.version} (${fw.build})")
                         begun = true
@@ -121,15 +125,19 @@ class Updater(private val context: Context, private val fw: Firmware, private va
             fun retry(why: String) {
                 if (answered || over) return
                 answered = true
+                link?.close()
                 if (attempt < 6) main.postDelayed({ tryOnce() }, 3000)
                 else finish(Coupler.Result.FAILED, "$why Without a connection the module returns to its old firmware after 5 minutes.")
             }
             val l = WinkLink(context, object : WinkLink.Events {
                 override fun onLink(link: Link, problem: String?) {
                     if (link == Link.DISCONNECTED) retry("The module can't be reached after the update.")
+                    // Connected, but the answer got lost.
+                    if (link == Link.CONNECTED) main.postDelayed({ retry("The module does not answer after the update.") }, 10_000)
                 }
 
                 override fun onNotice(notice: Notice) {
+                    if (notice is Notice.Version) Store.setVersion(address, notice.version)
                     if (notice !is Notice.Build || answered || over) return
                     answered = true
                     if (notice.build == fw.build) finish(Coupler.Result.OK, "Runs ${fw.version} (${fw.build})")

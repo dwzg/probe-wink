@@ -3,7 +3,7 @@
 use std::fmt::Write;
 
 use wink_core::awake::AwakeTimer;
-use wink_core::config::{TIMER_WAKE_WINDOW_MS, TIMING};
+use wink_core::config::{SENSE_POLARITY, TIMER_WAKE_WINDOW_MS, TIMING};
 use wink_core::Millis;
 
 use crate::{millis, sleep};
@@ -50,10 +50,13 @@ pub fn rh_line(info: Option<(u8, [u8; 3])>, percent: Option<u8>) -> String {
     s
 }
 
-/// The awake window after this start.
-pub fn awake_timer() -> AwakeTimer {
+/// The awake window after this start. `pins` as from `Board::sense_pins`.
+pub fn awake_timer((up, down): (bool, bool)) -> AwakeTimer {
     let t = AwakeTimer::new(millis(), TIMING.awake_window_ms);
-    if sleep::woke_by_timer() {
+    // Only one line live now: the switch changed during the sleep, so somebody
+    // is there and gets the full window.
+    let both_live = SENSE_POLARITY.is_live(up) && SENSE_POLARITY.is_live(down);
+    if sleep::woke_by_timer() && both_live {
         t.first_window(TIMER_WAKE_WINDOW_MS)
     } else {
         t

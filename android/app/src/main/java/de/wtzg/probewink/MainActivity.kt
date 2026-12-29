@@ -38,7 +38,8 @@ class MainActivity : Activity() {
             startActivity(Intent(this, SettingsActivity::class.java))
         }
         findViewById<View>(R.id.conn_button).setOnClickListener {
-            if (Store.link == Link.DISCONNECTED) WinkService.connect(this) else WinkService.disconnect(this)
+            if (!hasBluetooth(this)) askPermissions()
+            else if (Store.link == Link.DISCONNECTED) WinkService.connect(this) else WinkService.disconnect(this)
         }
     }
 

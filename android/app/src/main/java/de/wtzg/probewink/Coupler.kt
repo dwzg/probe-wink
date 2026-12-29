@@ -92,7 +92,7 @@ class Coupler(private val context: Context, private val ui: Ui) {
             var answered = false
             val l = WinkLink(context, object : WinkLink.Events {
                 override fun onLink(link: Link, problem: String?) {
-                    if (link == Link.DISCONNECTED && problem != null && !answered) {
+                    if (link == Link.DISCONNECTED && !answered && !cancelled) {
                         answered = true
                         retryOrFail("LH module not reachable after the restart.")
                     }

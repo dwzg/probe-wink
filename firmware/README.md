@@ -98,7 +98,7 @@ Update firmware). It offers the latest GitHub release and updates the RH module,
 then the LH module. The first update to 0.3.0 takes just under 2 minutes per module.
 From 0.3.0 on, the app compresses the image (574 instead of 981 KB for 0.3.0) and
 does not wait for an answer to every packet, so an update takes about half a minute
-(32 s instead of 97 s, measured with a Linux PC as the phone).
+(31 and 35 s from an Android phone, which needed 145 s the old way).
 
 Firmware and app are published together, with the same version. Raise `version` in
 `Cargo.toml` (then build once, so that `Cargo.lock` follows), commit, push, and run
@@ -330,8 +330,6 @@ JP1 bridged, ESP-NOW init, pairing and updates over BLE with a Linux PC as the
 phone. Nothing below has been checked yet.
 
 - On the board: relay drive, LED, sense inputs, side detection with JP1 open.
-- Compressed updates sent from the Android app (they work from a Linux PC, about
-  48 KB of RAM stay free).
 - `error: rh silent` and the 10 s timer wake.
 - ADC: curve-fitting calibration on this module, the 2450 mV saturation
   threshold, and the voltage thresholds against a real supply. If eFuse
