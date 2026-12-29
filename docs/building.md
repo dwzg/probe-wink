@@ -118,17 +118,13 @@ on its underside.
 
 ## 4. The firmware
 
-Rust on ESP-IDF, one image for both modules. The build needs one secret, the
-BLE passkey your phone enters when pairing:
+Rust on ESP-IDF, one image for both modules, no keys or passwords to set:
 
 ```sh
-export WINK_BLE_PASSKEY=$(python3 -c 'import secrets; print(f"{secrets.randbelow(10**6):06}")')
 make firmware
 ```
 
-Keep it safe (password manager, or the git-ignored `firmware/.envrc`, which
-`make` picks up). The link key between the two modules is not built in: after
-flashing, couple them in the Android app (Settings → Couple modules).
+After flashing, couple the modules in the Android app (Settings → Couple modules).
 
 **Flashing a module.** Over the C3's native USB: D−/D+ on the back pads TP1/TP2,
 3.3 V and GND on TP3/TP5. Feed 3.3 V only, never 5 V. ROM download mode works
@@ -140,6 +136,10 @@ cargo run -p wink-app --release     # flash + serial monitor
 ```
 
 The side (LH or RH) comes from JP1, not from the image.
+
+**Later updates** go over Bluetooth, with the modules in place: in the app, Settings →
+Update firmware. It gets the latest GitHub release. Publishing one (with the app) is `make release`; see
+[firmware/README.md](../firmware/README.md#updates-over-bluetooth).
 
 ## 5. The Android app
 

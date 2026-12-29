@@ -9,15 +9,18 @@ import java.util.UUID
  * - Command characteristic: write (with response), ASCII text, at most 32 bytes.
  * - State characteristic: read + notify, ASCII text: a state word, or
  *   `error: <reason>` (`error: resting <s>`), `remote: <status>`, `version: <x.y.z>`,
- *   `drivelock: on|off`, `side: lh|rh`, `link: coupled <fp> [rh-ok|rh-silent]` / `link: not coupled`.
+ *   `build: <8 hex>`, `ota: ready|done`, `drivelock: on|off`, `side: lh|rh`, `link: coupled <fp> [rh-ok|rh-silent]` / `link: not coupled`.
  * - Key characteristic: write 32 bytes to couple (both modules get the same key).
- * Both need an encrypted, authenticated (passkey) link from a bonded phone.
+ * - Update characteristic: firmware update, see [Firmware] and firmware/wink-app/src/ota.rs.
+ * All need an encrypted link from a paired phone. New phones can pair for 5 minutes after the
+ * modules start or the headlamp switch changes.
  */
 object Protocol {
     val SERVICE: UUID = UUID.fromString("7a1e0001-5c0b-4e57-9b1a-70726f626577")
     val COMMAND: UUID = UUID.fromString("7a1e0002-5c0b-4e57-9b1a-70726f626577")
     val STATE: UUID = UUID.fromString("7a1e0003-5c0b-4e57-9b1a-70726f626577")
     val KEY: UUID = UUID.fromString("7a1e0004-5c0b-4e57-9b1a-70726f626577")
+    val UPDATE: UUID = UUID.fromString("7a1e0005-5c0b-4e57-9b1a-70726f626577")
     val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
 
     /** Advertised names (`PWink-L`, `PWink-R`) and GAP names (`ProbeWink LH`/`RH`); older firmware: `PWink`. */
@@ -73,6 +76,10 @@ sealed interface Notice {
     data class Error(val reason: String, val restingSeconds: Int? = null) : Notice
     data class Remote(val status: String) : Notice
     data class Version(val version: String) : Notice
+    /** First 4 bytes of the running image's ELF SHA-256, hex. */
+    data class Build(val build: String) : Notice
+    /** Firmware update: `ready` (send the image) or `done` (restarting into it). */
+    data class Ota(val status: String) : Notice
     data class DriveLock(val on: Boolean) : Notice
     data class SideIs(val side: Side) : Notice
     /** `fingerprint` null = not coupled; `rhSeen` only from the LH module. */
@@ -94,6 +101,8 @@ fun parseNotice(raw: String): Notice {
         }
         t.startsWith("remote:") -> Notice.Remote(t.removePrefix("remote:").trim())
         t.startsWith("version:") -> Notice.Version(t.removePrefix("version:").trim())
+        t.startsWith("build:") -> Notice.Build(t.removePrefix("build:").trim())
+        t.startsWith("ota:") -> Notice.Ota(t.removePrefix("ota:").trim())
         t == "drivelock: on" -> Notice.DriveLock(true)
         t == "drivelock: off" -> Notice.DriveLock(false)
         t == "side: lh" -> Notice.SideIs(Side.LH)
@@ -130,6 +139,7 @@ fun describeError(e: Notice.Error): String = when (e.reason) {
     "undervoltage" -> "Refused: supply voltage too low."
     "engine running" -> "Refused: the engine is running and the drive lock is on."
     "not coupled" -> "Refused: the modules are not coupled yet. Couple them in Settings."
+    "updating" -> "Refused: a firmware update is running."
     "use the LH module" -> "This is the RH module. Commands go to the LH module."
     else -> "Refused: ${e.reason}."
 }

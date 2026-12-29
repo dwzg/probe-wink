@@ -4,9 +4,7 @@
 #   scripts/devkit build            # build only
 #   scripts/devkit flash [PORT]     # build, flash, open the monitor (default /dev/ttyUSB0)
 #
-# Needs the Xtensa Rust toolchain from espup (`espup install --targets esp32`)
-# and the BLE passkey: WINK_BLE_PASSKEY (see README). The link key is set from
-# the Android app when coupling the modules, not at build time.
+# Needs the Xtensa Rust toolchain from espup (`espup install --targets esp32`).
 # The custom ESP32-C3 board builds with plain `cargo build` as before.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -18,12 +16,11 @@ for f in "${ESPUP_EXPORT_FILE:-}" "$HOME/export-esp.sh"; do
         break
     fi
 done
-# Secrets: environment first, else the git-ignored firmware/.envrc.
-if [ -z "${WINK_BLE_PASSKEY:-}" ] && [ -f .envrc ]; then
+# Local build settings, if any (git-ignored).
+if [ -f .envrc ]; then
     # shellcheck disable=SC1091
     . ./.envrc
 fi
-: "${WINK_BLE_PASSKEY:?set WINK_BLE_PASSKEY (6 digits), see README}"
 
 export MCU=esp32
 target=xtensa-esp32-espidf
@@ -32,6 +29,6 @@ elf="target/$target/release/wink-app"
 
 case "${1:-build}" in
     build) echo "built $elf" ;;
-    flash) espflash flash --monitor --chip esp32 ${2:+--port "$2"} "$elf" ;;
+    flash) espflash flash --monitor --chip esp32 --erase-parts otadata --bootloader "target/$target/release/bootloader.bin" ${2:+--port "$2"} "$elf" ;;
     *) echo "usage: $0 build|flash [PORT]" >&2; exit 2 ;;
 esac

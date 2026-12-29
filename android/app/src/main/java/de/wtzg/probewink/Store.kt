@@ -103,7 +103,7 @@ object Store {
                 putString("link_fp", n.fingerprint ?: "")
                 if (n.rhSeen != null) putBoolean("rh_seen", n.rhSeen) else remove("rh_seen")
             }
-            is Notice.SideIs, is Notice.Unknown -> Unit
+            is Notice.SideIs, is Notice.Build, is Notice.Ota, is Notice.Unknown -> Unit
         }
         changed()
     }

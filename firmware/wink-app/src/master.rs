@@ -23,6 +23,8 @@ use crate::link::Link;
 use crate::coupling;
 use crate::hw::Side;
 use crate::store::Store;
+use crate::ota::{self, Ota};
+use crate::pairing::SwitchWatch;
 use crate::{millis, sleep, Event};
 
 /// Forget a slave supply fault if no status arrived for this long.
@@ -56,6 +58,8 @@ struct State {
     drive_lock: bool,
     /// Last authenticated status frame from the RH module.
     slave_seen: Option<Millis>,
+    ota: Ota,
+    switch: SwitchWatch,
 }
 
 impl Master {
@@ -76,6 +80,8 @@ impl Master {
             remote_up: false,
             drive_lock: self.store.drive_lock(),
             slave_seen: None,
+            ota: Ota::new(),
+            switch: SwitchWatch::default(),
         };
         self.link.send(Message::Ping);
 
@@ -147,9 +153,10 @@ impl Master {
                 self.phone.set_state(status.as_str());
             }
 
-            crate::ota::start_if_requested();
+            st.ota.poll(now);
+            st.switch.poll(now, self.board.sense_pins());
 
-            let busy = st.ctl.is_running() || lh || want.rh || self.remote.pairing();
+            let busy = st.ctl.is_running() || lh || want.rh || self.remote.pairing() || st.ota.keeps_awake();
             if st.awake.should_sleep(now, busy) {
                 self.go_to_sleep(&mut st);
             }
@@ -159,16 +166,27 @@ impl Master {
     fn handle(&mut self, st: &mut State, ev: Event) {
         let now = millis();
         match ev {
-            Event::PhoneWrite(data) => match command::parse(&data, TIMING.alt_default_s) {
-                Ok(cmd) => {
-                    info!("phone: {cmd:?}");
-                    self.command(st, now, cmd);
+            Event::PhoneWrite(data) => {
+                st.ota.confirm();
+                match command::parse(&data, TIMING.alt_default_s) {
+                    Ok(cmd) => {
+                        info!("phone: {cmd:?}");
+                        self.command(st, now, cmd);
+                    }
+                    Err(e) => {
+                        warn!("phone: bad command ({})", e.as_str());
+                        self.phone.reply(&format!("error: {}", e.as_str()));
+                    }
                 }
-                Err(e) => {
-                    warn!("phone: bad command ({})", e.as_str());
-                    self.phone.reply(&format!("error: {}", e.as_str()));
+            }
+            Event::Ota(req) => {
+                st.awake.activity(now);
+                if st.ctl.is_running() || self.board.relay_on() || self.remote.pairing() {
+                    self.phone.reply(&format!("error: {}", Reject::Busy.as_str()));
+                } else {
+                    st.ota.handle(req, &self.phone);
                 }
-            },
+            }
             Event::RemoteEdge(edge, t) => {
                 let p = match edge {
                     Edge::Press => st.decoder.press(t),
@@ -204,6 +222,7 @@ impl Master {
                 self.phone.set_state(st.ctl.status().as_str());
                 self.phone.reply(if st.remote_up { "remote: connected" } else { "remote: disconnected" });
                 self.phone.reply(concat!("version: ", env!("CARGO_PKG_VERSION")));
+                self.phone.reply(&ota::build_line());
                 self.phone.reply(if st.drive_lock { "drivelock: on" } else { "drivelock: off" });
                 self.phone.reply(coupling::side_line(Side::Lh));
                 let rh = match st.slave_seen {
@@ -218,6 +237,10 @@ impl Master {
                 }
             }
             Command::Uncouple => coupling::uncouple(&mut self.store, &self.phone),
+            c if ota::active() && (c.moves_lamps() || c == Command::PairRemote) => {
+                info!("{c:?} refused: update running");
+                self.phone.reply("error: updating");
+            }
             c if c.needs_rh() && self.link.key().is_none() => {
                 info!("{c:?} refused: not coupled");
                 self.phone.reply(&format!("error: {}", Reject::NotCoupled.as_str()));

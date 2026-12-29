@@ -1,3 +1,5 @@
 [toolchain]
-channel = "nightly"
+# Pinned: std in later nightlies (seen: 2026-11-01, 2026-12-29) does not compile for
+# espidf, because libc 0.2.191 renamed the stat time fields. Try a build before moving on.
+channel = "nightly-2026-10-17"
 components = ["rust-src"]

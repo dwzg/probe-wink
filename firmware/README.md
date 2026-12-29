@@ -4,10 +4,10 @@ Rust (std) firmware for the two headlamp modules, on ESP-IDF v5.5.5 via
 `esp-idf-svc`. One binary for both sides: the SIDE jumper on GPIO6 picks
 LH/master or RH/slave at boot.
 
-**Status: v1.** The pure logic in `wink-core` is unit-tested on the host. The
-firmware runs on an ESP32 DEVKITV1 test bench (see below): it boots as master,
-brings up ESP-NOW, advertises over BLE and accepts a bonded phone. The custom
-ESP32-C3 board, the relay path and the car are untested; see [Untested](#untested).
+**Status: v0.2.** The pure logic in `wink-core` is unit-tested on the host. The
+firmware runs on the first module board (as RH/slave: boot, ESP-NOW init, BLE
+pairing, updates over Bluetooth) and on an ESP32 DEVKITV1 test bench (as
+master). The relay path, sensing, sleep and the car are untested; see [Untested](#untested).
 
 ## Layout
 
@@ -24,13 +24,14 @@ ESP32-C3 board, the relay path and the car are untested; see [Untested](#unteste
 `wink-core` modules: `command` (text parser), `remote` (press patterns, HID
 report → button), `controller` (wink / alt / stop / rest), `safety` (on-time
 limit, heartbeat watchdog and sender), `voltage` (coil supply guard), `awake`
-(15 min window), `wake` (which sense line to arm), `proto` (authenticated
+(15 min window), `fwimage` (update images), `wake` (which sense line to arm), `proto` (authenticated
 ESP-NOW frames, replay protection).
 
 ## Toolchain
 
-- Rust nightly with `rust-src` (pinned to `nightly` by `rust-toolchain.toml`;
-  built here with rustc 1.101.0-nightly 2026-10-16). The C3 is RISC-V, so the
+- Rust nightly with `rust-src` (pinned to `nightly-2026-10-17` by
+  `rust-toolchain.toml`; `std` in later nightlies, seen with 2026-11-01 and
+  2026-12-29, does not compile for ESP-IDF). The C3 is RISC-V, so the
   board needs no Espressif Xtensa toolchain; only the ESP32 devkit test bench
   does (see below).
 - `cargo install ldproxy` (linker wrapper, required)
@@ -40,22 +41,13 @@ ESP-NOW frames, replay protection).
   first build downloads ESP-IDF v5.5.5 and its tools into `firmware/.embuild/`
   (about 5.5 GB; ignored by git) and takes a few minutes.
 
-## Secrets (required at build time)
+## No secrets in the image
 
-One secret, the BLE passkey; the build fails without it:
+The build needs no keys or passwords, so the same image fits every module and can
+be published. Machine-specific build settings (paths) can go into the git-ignored
+`firmware/.envrc`, which `make` and the scripts read.
 
-| Variable           | Format   | Used for                              |
-|--------------------|----------|---------------------------------------|
-| `WINK_BLE_PASSKEY` | 6 digits | passkey the phone enters when pairing |
-
-```sh
-export WINK_BLE_PASSKEY=$(python3 -c 'import secrets; print(f"{secrets.randbelow(10**6):06}")')
-```
-
-Keep it somewhere safe (a password manager, or the git-ignored
-`firmware/.envrc`, which `make` and `scripts/devkit` read).
-
-The ESP-NOW link key is **not** built in. Both modules run the same image; the
+The ESP-NOW link key is not built in either. The
 Android app couples them by writing one random 256-bit key to both over their
 bonded BLE links (Settings → Couple modules). Each module keeps it in NVS and
 reports a fingerprint of it in `STATUS`. Until coupled, a module's radio link
@@ -67,7 +59,7 @@ stays silent and the LH module refuses commands that need the RH module
 All commands from `firmware/`.
 
 ```sh
-# host unit tests of the logic (93 tests)
+# host unit tests of the logic (99 tests)
 cargo test -p wink-core --target x86_64-unknown-linux-gnu
 
 # firmware (default target riscv32imc-esp-espidf from .cargo/config.toml)
@@ -77,7 +69,8 @@ cargo build -p wink-app --release   # size-optimized
 # flash + serial monitor over the native USB (GPIO18/19)
 cargo run -p wink-app --release
 # or explicitly
-espflash flash --monitor target/riscv32imc-esp-espidf/release/wink-app
+R=target/riscv32imc-esp-espidf/release
+espflash flash --monitor --erase-parts otadata --bootloader $R/build/bootloader.bin $R/wink-app
 espflash monitor
 ```
 
@@ -87,25 +80,60 @@ first test run compiles `std` for the host once.
 
 `espflash.toml` points espflash at `wink-app/partitions.csv` and writes the
 app to `ota_0`. The path is relative, so run espflash from `firmware/`. On a
-chip that has ever booted from `ota_1` (after OTA exists), add
-`--erase-parts otadata` so the bootloader goes back to `ota_0`. Without the
-partition table espflash would use its own single-app layout, which also
-works for v1 but would need reflashing once OTA exists.
+chip that runs from `ota_1` after an update, `--erase-parts otadata` makes the
+bootloader go back to `ota_0`. `--bootloader` matters too: the one espflash
+brings cannot roll back a bad update. `cargo run --release` passes both.
+
+If the chip was put into download mode with the BOOT pin, a normal reset may
+leave it there (`boot:0x5 (DOWNLOAD…)`). Power-cycle it, or use
+`esptool --after watchdog_reset`.
 
 Flash one module with the SIDE jumper open (LH, master) and one with it
 bridged (RH, slave). Same image.
 
+## Updates over Bluetooth
+
+After one flash over USB, modules are updated from the Android app (Settings →
+Update firmware). It offers the latest GitHub release and updates the RH module,
+then the LH module; each takes 2 to 3 minutes.
+
+Firmware and app are published together, with the same version. Raise `version` in
+`Cargo.toml` (then build once, so that `Cargo.lock` follows), commit, push, and run
+in the repo root
+
+```sh
+make release                          # tests, builds, creates GitHub release v<version>
+scripts/release publish "What's new"  # the same with your own notes, shown in the app
+```
+
+It needs the `gh` CLI, a JDK 25 and the app's signing key
+([android/README.md](../android/README.md#publishing)). To try a build without
+publishing it, run `scripts/release`, copy `build/probe-wink-<version>.bin` to the
+phone and choose "Use a file instead".
+
+- The image names its chip and project, so the module refuses anything else, and
+  it checks the image's SHA-256 before it switches over.
+- The new image goes to the slot that is not running. An interrupted transfer
+  changes nothing.
+- A new image must receive a command from the phone within 5 minutes (the app does
+  this by itself). Otherwise, or if it crashes or loses power before that, the
+  module goes back to the old one.
+- Lamps cannot be moved during an update, and an update is refused while they move.
+- Images are not signed: any paired phone can install any ProbeWink image.
+- The bootloader and the partition table can only be changed over USB.
+
+Protocol: `wink-app/src/ota.rs`; image check: `wink-core/src/fwimage.rs`.
+
 ## ESP32 DEVKITV1 test bench
 
 The same firmware builds for an ESP32 DEVKITV1 (ESP-WROOM-32, Xtensa) to test
-BLE (Android app, passkey pairing, bonding), the BLE remote and the control logic
+BLE (Android app, pairing), the BLE remote and the control logic
 before the custom board exists. The chip is selected by `MCU`; the code switches
 on the `esp32` / `esp32c3` cfg flags that esp-idf-sys emits (`hw.rs`, `sleep.rs`),
 and `wink-app/sdkconfig.defaults.esp32` is layered on top of the shared defaults.
 
 ```sh
 espup install --targets esp32       # once: Xtensa Rust toolchain ("esp") + ~/export-esp.sh
-export WINK_BLE_PASSKEY=...
 scripts/devkit build
 scripts/devkit flash /dev/ttyUSB0   # flash + serial monitor (CP2102/CH340 on the devkit)
 ```
@@ -192,7 +220,7 @@ advertised as `PWink` (GAP name `ProbeWink`).
 - Command characteristic `7a1e0002-…` (write): `WINK L|R|B`, `ALT [n]`,
   `STOP`, `PAIR REMOTE`, `FORGET REMOTE`, `STATUS`, `DRIVELOCK ON|OFF`.
   Case-insensitive. `STATUS` answers with the state, then `remote: …`,
-  `version: …` and `drivelock: on|off`.
+  `version: …`, `build: …` and `drivelock: on|off`.
 - Drive lock (stored in NVS, off by default): while on, `WINK`/`ALT` from the
   phone or the remote are refused with `error: engine running` when the rail
   reads at or above `SUPPLY.engine_running_mv` (12.7 V, alternator charging).
@@ -201,13 +229,13 @@ advertised as `PWink` (GAP name `ProbeWink`).
   `error: busy|resting <s>|overvoltage|undervoltage|engine running|<parse error>`,
   `drivelock: on|off`, `version: <x.y.z>` and
   `remote: pairing|paired|none found|pairing failed|connected|disconnected|forgotten`.
-- Security: LE Secure Connections with MITM and bonding; the module has
-  IO capability DisplayOnly with the fixed passkey `WINK_BLE_PASSKEY`, so the
-  phone asks for it. Write, read and subscribe need an authenticated
-  (passkey) link, and the write handler additionally checks that the peer is
-  bonded. A peer that pairs with Just Works gets a bond but no access.
-- nRF Connect works for testing: connect, write `WINK L` as text to the
-  command characteristic, enter the passkey when asked.
+- Pairing needs no passkey (LE Secure Connections, "Just Works"). A new phone can
+  pair for 5 minutes after the module starts or the headlamp switch changes
+  (`pairing.rs`); outside that time its bond is deleted at once. Every access
+  needs an encrypted link from a paired phone. So nobody gets in without
+  reaching the headlamp switch, but somebody nearby could pair during those minutes.
+- nRF Connect works for testing: connect, pair, write `WINK L` as text to the
+  command characteristic.
 
 **Remote (master only).** `PAIR REMOTE` scans 30 s for a device advertising
 the HID service 0x1812, connects, bonds (Just Works), subscribes to every
@@ -280,17 +308,18 @@ the link makes the slave drop its relay within 1 s.
 
 ## Untested
 
-Run so far (2026-11-01, ESP32 DEVKITV1): boot as master, ESP-NOW init, BLE
-advertising, phone pairing. Nothing below has been checked yet.
+Run so far: ESP32 DEVKITV1 (2026-11-01): boot as master, ESP-NOW init, BLE
+advertising, phone pairing. Module board (2026-12-29): boot, side detection with
+JP1 bridged, ESP-NOW init, pairing and updates over BLE with a Linux PC as the
+phone. Nothing below has been checked yet.
 
-- Everything on the chip: boot, GPIO, relay drive, LED, side detection.
+- On the board: relay drive, LED, sense inputs, side detection with JP1 open.
+- Updates sent from the Android app.
 - ADC: curve-fitting calibration on this module, the 2450 mV saturation
   threshold, and the voltage thresholds against a real supply. If eFuse
   calibration is missing the code falls back to uncalibrated readings and logs
   a warning.
-- BLE: advertising, passkey pairing and bonding with Android / iOS, the
-  authenticated-only GATT permissions, notifications, reconnect after deep
-  sleep (bonds persist via `CONFIG_BT_NIMBLE_NVS_PERSIST`).
+- BLE with Android / iOS: pairing, notifications, reconnect after deep sleep (bonds persist via `CONFIG_BT_NIMBLE_NVS_PERSIST`).
 - Remote: whether a given shutter remote advertises 0x1812, accepts our
   central's pairing, uses report mode (not boot protocol), keeps a stable
   address (an RPA-using remote would not be found again), and how it
@@ -317,14 +346,8 @@ advertising, phone pairing. Nothing below has been checked yet.
 ## TODO
 
 - Measure T ([docs/testing.md](../docs/testing.md#measure-on-the-car-first)) and set `travel_ms`.
-- Wi-Fi OTA (`wink-app/src/ota.rs` is a stub; partition table is ready).
-- Pairing window for phones: today anyone with the passkey can bond at any
-  time while the module is awake. A static passkey is weak against an active
-  attacker during pairing; consider allowing new phone bonds only for a short
-  time after a cold power-up or a button/switch sequence.
 - Bond storage holds 6 bonds and evicts the oldest when full
-  (`ble_store_util_status_rr`): repeated Just Works bonding by strangers could
-  push out the phone's bond. Reject Just Works bonds from the peripheral side.
+  (`ble_store_util_status_rr`), also for a pairing that is refused right after.
 - Restrict remote pairing to the remote's appearance / name, and support
   two-button remotes (map buttons separately).
 - Report the slave's relay / supply state to the phone in more detail.

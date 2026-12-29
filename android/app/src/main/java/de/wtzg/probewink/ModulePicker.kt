@@ -21,7 +21,7 @@ import android.widget.ArrayAdapter
 
 /**
  * Choose a module for one side: paired modules first, then a scan for the ProbeWink
- * service. A module that isn't paired yet gets paired (Android asks for the passkey);
+ * service. A module that isn't paired yet gets paired (Android asks to confirm);
  * [onPaired] runs once the bond exists.
  */
 @SuppressLint("MissingPermission")   // callers check BLUETOOTH_CONNECT / SCAN first
@@ -109,7 +109,7 @@ object ModulePicker {
         val filter = IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
         if (Build.VERSION.SDK_INT >= 33) app.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
         else app.registerReceiver(receiver, filter)
-        Store.log("pairing with ${device.address}: enter the module's passkey when Android asks")
+        Store.log("pairing with ${device.address}: confirm when Android asks")
         device.createBond()
     }
 }

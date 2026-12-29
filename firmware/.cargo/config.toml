@@ -3,7 +3,9 @@ target = "riscv32imc-esp-espidf"
 
 [target.'cfg(target_os = "espidf")']
 linker = "ldproxy"
-runner = "espflash flash --monitor"
+# Our own bootloader: it can go back from a bad update, the one in espflash cannot.
+# USB always writes ota_0, so forget that an update may have moved the module to ota_1.
+runner = "espflash flash --monitor --erase-parts otadata --bootloader target/riscv32imc-esp-espidf/release/build/bootloader.bin"
 rustflags = ["--cfg", "espidf_time64"]
 
 [unstable]

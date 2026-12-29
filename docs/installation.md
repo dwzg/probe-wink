@@ -113,8 +113,8 @@ housing, and mark the lid (it carries an "L / R" field).
 4. Flick the switch to wake the modules. They now advertise as `PWink-L` and
    `PWink-R` for 15 minutes.
 5. In the Android app, Settings: choose the LH module, then **Couple modules**:
-   choose the RH module and tap Couple. Android asks for the passkey once per
-   module. The app writes one new random key to both and checks that the LH
+   choose the RH module and tap Couple. Android asks to confirm the pairing once per
+   module; if it fails, flick the switch again. The app writes one new random key to both and checks that the LH
    module hears the RH one. Until then only the LH lamp can move.
 6. Optionally pair a BLE remote (Settings → Pair a remote).
 7. Run the in-car checks in [testing.md](testing.md#in-the-car).

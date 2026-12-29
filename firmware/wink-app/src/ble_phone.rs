@@ -1,16 +1,17 @@
-//! GATT server for the phone (master only).
+//! GATT server for the phone.
 //!
 //! Service `7a1e0001-…`:
 //! - `7a1e0002-…` command: write, text commands (see `wink_core::command`).
-//!   Requires an encrypted, authenticated (passkey) link from a bonded peer.
+//!   Requires an encrypted link from a paired phone (see `pairing.rs`).
 //! - `7a1e0004-…` link key: write 32 bytes (coupling; see `coupling.rs`). Same
 //!   protection as the command characteristic.
+//! - `7a1e0005-…` update: write, firmware updates (see `ota.rs`). Same protection.
 //! - `7a1e0003-…` state: read + notify, text: `asleep`, `idle`, `wink`,
 //!   `alternating`, `resting`, `overvoltage`, `undervoltage`, plus replies
 //!   `error: <reason>` (`error: resting <s>` with the seconds left),
-//!   `remote: <status>` and `version: <x.y.z>`. STATUS sends the state, then
+//!   `remote: <status>`, `version: <x.y.z>`, `build: <hash>` and `ota: ready|done`. STATUS sends the state, then
 //!   the remote link state and the version. Reading and subscribing also
-//!   require an authenticated link.
+//!   require an encrypted link.
 
 use std::sync::mpsc::SyncSender;
 use std::sync::Arc;
@@ -23,16 +24,19 @@ use log::{info, warn};
 use wink_core::proto::KEY_LEN;
 
 use crate::hw::Side;
-use crate::secrets::BLE_PASSKEY;
-use crate::Event;
+use crate::{ota, pairing, Event};
 
 pub const SERVICE_UUID: BleUuid = uuid128!("7a1e0001-5c0b-4e57-9b1a-70726f626577");
 pub const COMMAND_UUID: BleUuid = uuid128!("7a1e0002-5c0b-4e57-9b1a-70726f626577");
 pub const STATE_UUID: BleUuid = uuid128!("7a1e0003-5c0b-4e57-9b1a-70726f626577");
 pub const KEY_UUID: BleUuid = uuid128!("7a1e0004-5c0b-4e57-9b1a-70726f626577");
 
+pub const UPDATE_UUID: BleUuid = uuid128!("7a1e0005-5c0b-4e57-9b1a-70726f626577");
+
 /// ATT error "Insufficient Authentication".
 const ATT_ERR_INSUFFICIENT_AUTHEN: u8 = 0x05;
+/// First ATT "Application Error": the update chunk or request was refused.
+const ATT_ERR_UPDATE: u8 = 0x80;
 
 pub struct Phone {
     state: Arc<Mutex<BLECharacteristic>>,
@@ -51,13 +55,13 @@ pub fn start(events: SyncSender<Event>, side: Side) -> anyhow::Result<Phone> {
     BLEDevice::set_device_name(gap_name)?;
     device
         .security()
-        // Bonding + MITM (passkey) + LE Secure Connections.
-        .set_auth(AuthReq::all())
-        .set_passkey(BLE_PASSKEY)
-        // We show nothing; the phone enters the fixed passkey. For the
-        // remote (NoInputNoOutput) this falls back to Just Works.
-        .set_io_cap(SecurityIOCap::DisplayOnly)
+        // Bonding + LE Secure Connections, no passkey ("Just Works"). Who may
+        // pair, and when: `pairing.rs`.
+        .set_auth(AuthReq::Bond | AuthReq::Sc)
+        .set_io_cap(SecurityIOCap::NoInputNoOutput)
         .resolve_rpa();
+
+    pairing::init();
 
     let server = device.get_server();
     server.on_connect(|_server, desc| {
@@ -68,36 +72,37 @@ pub fn start(events: SyncSender<Event>, side: Side) -> anyhow::Result<Phone> {
     });
     server.on_authentication_complete(|_server, desc, result| {
         info!(
-            "pairing with {:?}: {result:?} encrypted={} authenticated={} bonded={}",
+            "link with {:?}: {result:?} encrypted={} bonded={}",
             desc.address(),
             desc.encrypted(),
-            desc.authenticated(),
             desc.bonded()
         );
+        if desc.encrypted() {
+            pairing::check(desc);
+        }
     });
 
     let service = server.create_service(SERVICE_UUID);
     let command = service.lock().create_characteristic(
         COMMAND_UUID,
-        NimbleProperties::WRITE | NimbleProperties::WRITE_ENC | NimbleProperties::WRITE_AUTHEN,
+        NimbleProperties::WRITE | NimbleProperties::WRITE_ENC,
     );
     let state = service.lock().create_characteristic(
         STATE_UUID,
         NimbleProperties::READ
             | NimbleProperties::READ_ENC
-            | NimbleProperties::READ_AUTHEN
             | NimbleProperties::NOTIFY
-            | NimbleProperties::NOTIFY_INDICATE_AUTHEN,
+            | NimbleProperties::NOTIFY_INDICATE_ENC,
     );
     state.lock().set_value(b"idle");
 
     let events_cmd = events.clone();
     command.lock().on_write(move |args| {
         let desc = args.desc();
-        // The ATT permissions already demand an authenticated link; this is
-        // the explicit "bonded phones only" check on top.
-        if !(desc.encrypted() && desc.authenticated() && desc.bonded()) {
-            warn!("command from unbonded/unauthenticated peer {:?} rejected", desc.address());
+        // The ATT permissions already demand an encrypted link; this is the
+        // explicit "paired phones only" check on top.
+        if !(desc.encrypted() && desc.bonded()) {
+            warn!("command from unbonded peer {:?} rejected", desc.address());
             args.reject_with_error_code(ATT_ERR_INSUFFICIENT_AUTHEN);
             return;
         }
@@ -109,13 +114,13 @@ pub fn start(events: SyncSender<Event>, side: Side) -> anyhow::Result<Phone> {
 
     let key = service.lock().create_characteristic(
         KEY_UUID,
-        NimbleProperties::WRITE | NimbleProperties::WRITE_ENC | NimbleProperties::WRITE_AUTHEN,
+        NimbleProperties::WRITE | NimbleProperties::WRITE_ENC,
     );
     let key_events = events.clone();
     key.lock().on_write(move |args| {
         let desc = args.desc();
-        if !(desc.encrypted() && desc.authenticated() && desc.bonded()) {
-            warn!("link key from unbonded/unauthenticated peer {:?} rejected", desc.address());
+        if !(desc.encrypted() && desc.bonded()) {
+            warn!("link key from unbonded peer {:?} rejected", desc.address());
             args.reject_with_error_code(ATT_ERR_INSUFFICIENT_AUTHEN);
             return;
         }
@@ -126,6 +131,37 @@ pub fn start(events: SyncSender<Event>, side: Side) -> anyhow::Result<Phone> {
         };
         if key_events.try_send(Event::LinkKey(k)).is_err() {
             warn!("event queue full, link key dropped");
+        }
+    });
+
+    let update = service.lock().create_characteristic(
+        UPDATE_UUID,
+        NimbleProperties::WRITE | NimbleProperties::WRITE_ENC,
+    );
+    let update_events = events.clone();
+    update.lock().on_write(move |args| {
+        let desc = args.desc();
+        if !(desc.encrypted() && desc.bonded()) {
+            warn!("update from unbonded peer {:?} rejected", desc.address());
+            args.reject_with_error_code(ATT_ERR_INSUFFICIENT_AUTHEN);
+            return;
+        }
+        let ok = match ota::on_write(args.recv_data()) {
+            Ok(Some(req)) => {
+                // 7.5-15 ms interval: about four times faster than the usual default.
+                if matches!(req, ota::Request::Begin(_)) {
+                    let r = BLEDevice::take().get_server().update_conn_params(desc.conn_handle(), 6, 12, 0, 400);
+                    if let Err(e) = r {
+                        info!("update: phone keeps its connection interval ({e:?})");
+                    }
+                }
+                update_events.try_send(Event::Ota(req)).is_ok()
+            }
+            Ok(None) => true,
+            Err(()) => false,
+        };
+        if !ok {
+            args.reject_with_error_code(ATT_ERR_UPDATE);
         }
     });
 

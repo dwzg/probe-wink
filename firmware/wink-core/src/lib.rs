@@ -17,6 +17,7 @@
 //! - [`awake`]: the 15-minute awake window.
 //! - [`voltage`]: supply-voltage guard for the relay coil.
 //! - [`wake`]: which sense line to arm for the deep-sleep wake.
+//! - [`fwimage`]: receiving a firmware image.
 //! - [`proto`]: authenticated ESP-NOW frames and replay protection.
 #![cfg_attr(not(test), no_std)]
 
@@ -24,6 +25,7 @@ pub mod awake;
 pub mod command;
 pub mod config;
 pub mod controller;
+pub mod fwimage;
 pub mod proto;
 pub mod remote;
 pub mod safety;

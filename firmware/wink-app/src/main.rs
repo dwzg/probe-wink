@@ -20,15 +20,21 @@ mod hw;
 mod link;
 mod master;
 mod ota;
-mod secrets;
+mod pairing;
 mod sleep;
 mod slave;
 mod store;
 
+/// Name and version inside the image; the updater checks the name.
+#[allow(unexpected_cfgs)]
+mod app_desc {
+    esp_idf_svc::sys::esp_app_desc!{}
+}
+
 /// Everything the control loop reacts to. Produced by BLE / Wi-Fi callbacks
 /// and the remote thread; consumed only by the control loop.
 pub enum Event {
-    /// Raw write to the phone command characteristic (authenticated peer).
+    /// Raw write to the phone command characteristic (bonded peer).
     PhoneWrite(Vec<u8>),
     /// Button edge from the remote, with its timestamp.
     RemoteEdge(Edge, Millis),
@@ -40,6 +46,8 @@ pub enum Event {
     Radio(Vec<u8>),
     /// New link key written by the phone (coupling).
     LinkKey(wink_core::proto::Key),
+    /// Firmware update request (bonded peer).
+    Ota(ota::Request),
 }
 
 /// Milliseconds since boot.

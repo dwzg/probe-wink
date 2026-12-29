@@ -18,12 +18,11 @@ The phone talks to the **LH module only**. It advertises as `PWink` (GAP name
 - **nRF Connect** or any BLE tool works for testing: write the commands below
   as text to the command characteristic.
 
-**Pairing.** The first connection asks for a 6-digit passkey. It is the
-`WINK_BLE_PASSKEY` the firmware was built with. Only bonded phones that paired
-with the passkey get access; a phone that pairs with "Just Works" gets a bond
-but no access. The module keeps six bonds and drops the oldest when full. If
-pairing fails after a reflash, remove the old "ProbeWink" pairing in the phone's
-Bluetooth settings and connect again.
+**Pairing.** Flick the headlamp switch, then connect within 5 minutes and confirm
+the pairing on the phone; there is no passkey. Phones that are already paired get in
+at any time while the module is awake. The module keeps six phones and drops the
+oldest when full. If pairing fails, remove the old "ProbeWink" pairing in the
+phone's Bluetooth settings, flick the switch and connect again.
 
 ### Commands
 

@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Build the module firmware and the Android app, and publish both as a GitHub release.
+# The app finds the latest release by itself.
+#
+#   scripts/release                     # test + build -> build/probe-wink-<version>.{bin,apk}
+#   scripts/release publish [NOTES]     # the same, then create GitHub release v<version>
+#
+# The version of both is in firmware/Cargo.toml. NOTES are shown in the app; default: the
+# commit subjects since the last release. Extra Gradle options: GRADLE_ARGS.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+# Local build settings, if any (git-ignored).
+if [ -f firmware/.envrc ]; then
+    # shellcheck disable=SC1091
+    . firmware/.envrc
+fi
+version=$(sed -n '/\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' firmware/Cargo.toml)
+bin=build/probe-wink-$version.bin
+apk=build/probe-wink-$version.apk
+
+if [ "${1:-}" = publish ]; then
+    [ -z "$(git status --porcelain)" ] || { echo "commit your changes first" >&2; exit 1; }
+    git fetch -q --tags origin
+    git merge-base --is-ancestor HEAD origin/main || { echo "push main first" >&2; exit 1; }
+    ! gh release view "v$version" >/dev/null 2>&1 || { echo "v$version is already released; raise the version in firmware/Cargo.toml" >&2; exit 1; }
+    # Android only updates an app signed with the same key as before.
+    [ -f android/keystore.properties ] || { echo "android/keystore.properties is missing, see android/README.md" >&2; exit 1; }
+    last=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)
+    notes=${2:-$(git log --format='- %s' ${last:+"$last.."}HEAD)}
+elif [ $# -gt 0 ]; then
+    echo "usage: $0 [publish [NOTES]]" >&2
+    exit 2
+fi
+
+mkdir -p build
+(
+    cd firmware
+    cargo test -q --locked -p wink-core --target "$(rustc -vV | sed -n 's/^host: //p')"
+    # Published images should not carry the paths of this machine.
+    CARGO_PROFILE_RELEASE_TRIM_PATHS=all cargo build --locked -p wink-app --release
+    espflash save-image --chip esp32c3 target/riscv32imc-esp-espidf/release/wink-app "../$bin"
+)
+(
+    cd android
+    # shellcheck disable=SC2086
+    ./gradlew ${GRADLE_ARGS:-} testDebugUnitTest lintDebug assembleRelease
+)
+cp android/app/build/outputs/apk/release/app-release.apk "$apk"
+echo "built $bin and $apk"
+
+if [ "${1:-}" = publish ]; then
+    gh release create "v$version" "$bin" "$apk" --target "$(git rev-parse HEAD)" --title "ProbeWink $version" --notes "$notes"
+fi

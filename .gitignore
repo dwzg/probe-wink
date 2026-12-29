@@ -22,7 +22,9 @@ firmware/**/.embuild/
 android/.gradle/
 android/.kotlin/
 android/local.properties
+android/keystore.properties
+android/*.jks
 *.apk
 
-# Local secrets (ESP-NOW key, BLE passkey)
+# Local build settings
 .envrc

@@ -64,6 +64,9 @@ class SettingsActivity : Activity() {
                 else -> "Coupled (key $fp)"
             },
             chevron = true) { startActivity(Intent(this, CouplingActivity::class.java)) }
+        UiKit.row(card, R.drawable.ic_code, "Update firmware", "Get the latest version and send it to the modules", chevron = true) {
+            startActivity(Intent(this, UpdateActivity::class.java))
+        }
         if (fp != null && fp.isNotEmpty()) {
             UiKit.row(card, R.drawable.ic_link_off, "Uncouple", "Erase the link key on the LH module") {
                 confirm("Uncouple the modules?", "The LH module erases its link key and restarts. The RH lamp stops following until you couple again.", "Uncouple") {

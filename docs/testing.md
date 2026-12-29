@@ -5,21 +5,20 @@
 | What                      | Tested how                                              |
 |---------------------------|---------------------------------------------------------|
 | Firmware logic (`wink-core`) | host unit tests (`make test`)                        |
-| Firmware on a chip        | ESP32 DEVKITV1 test bench (below)                       |
+| Firmware on a chip        | ESP32 DEVKITV1 test bench (below); first module: boot, BLE pairing, update over BLE |
 | Android app               | protocol unit tests and Android lint; not yet run on a phone |
-| PCB                       | ERC, netlist comparison, DRC and layout checks only; not built |
+| PCB                       | ERC, netlist comparison, DRC and layout checks; the first board boots |
 | Housing                   | `enclosure/check.py` measurements on the model; not printed |
 | Module on the car         | nothing yet                                             |
 
 ## ESP32 devkit test bench
 
 The firmware also builds for an ESP32 DEVKITV1 (ESP-WROOM-32). That tests BLE
-(Android app, passkey pairing, bonding), the BLE remote and the control logic
+(Android app, pairing), the BLE remote and the control logic
 before the custom board exists.
 
 ```sh
 espup install --targets esp32        # once: Xtensa Rust toolchain
-export WINK_BLE_PASSKEY=...
 make devkit                          # build only
 firmware/scripts/devkit flash /dev/ttyUSB0   # build, flash, serial monitor
 ```
@@ -105,10 +104,11 @@ wake, ESP-NOW master/slave).
 
 ## Untested
 
-Nothing has run on the module hardware or on the car. The full list is in
+The first module boots, pairs and updates over BLE. Nothing else has run on the module
+hardware, and nothing on the car. The full list is in
 [firmware/README.md](../firmware/README.md#untested); the main open points:
 
-- The whole module: boot, relay drive, sense buffers (switching point about
+- The module: relay drive, sense buffers (switching point about
   1.4–7 V on the line), ADC calibration and the supply thresholds, sleep
   current.
 - The relay's real pull-in voltage against the temperature model, and the C3's

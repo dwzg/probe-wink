@@ -19,6 +19,8 @@ use crate::ble_phone::Phone;
 use crate::coupling;
 use crate::hw::Side;
 use crate::store::Store;
+use crate::ota::{self, Ota};
+use crate::pairing::SwitchWatch;
 use crate::{millis, sleep, Event};
 
 const TICK: Duration = Duration::from_millis(20);
@@ -43,6 +45,8 @@ impl Slave {
         let mut last_reported: Option<(bool, bool, SupplyState)> = None;
         let mut last_stale_reply: Option<Millis> = None;
         let mut sleep_requested = false;
+        let mut ota = Ota::new();
+        let mut switch = SwitchWatch::default();
         info!("slave: last accepted master epoch {}", rx.epoch());
 
         loop {
@@ -67,7 +71,17 @@ impl Slave {
                     Event::Radio(f) => f,
                     Event::PhoneWrite(data) => {
                         awake.activity(now);
+                        ota.confirm();
                         self.phone_command(&data);
+                        continue;
+                    }
+                    Event::Ota(req) => {
+                        awake.activity(now);
+                        if self.board.relay_on() {
+                            self.phone.reply("error: busy");
+                        } else {
+                            ota.handle(req, &self.phone);
+                        }
                         continue;
                     }
                     Event::LinkKey(k) => {
@@ -110,7 +124,7 @@ impl Slave {
             }
 
             // Relay: heartbeat → supply gate → on-time limit → pin.
-            let want = hb.relay_wanted(now);
+            let want = hb.relay_wanted(now) && !ota::active();
             let energizing = want && !self.board.relay_on();
             if supply.reading_due(now, energizing) {
                 match self.board.read_supply() {
@@ -140,6 +154,13 @@ impl Slave {
                 self.link.send(Message::Status { relay_on: on, limit_tripped: report.1, supply: sup });
             }
 
+            ota.poll(now);
+            switch.poll(now, self.board.sense_pins());
+            if ota.keeps_awake() {
+                // Our own awake window takes over after the update.
+                sleep_requested = false;
+                continue;
+            }
             if sleep_requested || awake.should_sleep(now, on) {
                 info!("slave: sleeping ({})", if sleep_requested { "master asked" } else { "timeout" });
                 hb.clear();
@@ -157,6 +178,7 @@ impl Slave {
                 self.phone.reply(coupling::side_line(Side::Rh));
                 self.phone.reply(&coupling::link_line(self.link.key()));
                 self.phone.reply(concat!("version: ", env!("CARGO_PKG_VERSION")));
+                self.phone.reply(&ota::build_line());
             }
             Ok(Command::Uncouple) => coupling::uncouple(&mut self.store, &self.phone),
             Ok(_) => self.phone.reply("error: use the LH module"),

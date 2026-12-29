@@ -211,25 +211,6 @@ const _: () = {
     assert!(s.max_age_ms > s.interval_ms);
 };
 
-/// Parse the 6-digit BLE passkey at compile time (from `WINK_BLE_PASSKEY`).
-/// Panics (= compile error in a `const`) unless it is exactly six digits.
-pub const fn parse_passkey(s: &str) -> u32 {
-    let b = s.as_bytes();
-    if b.len() != 6 {
-        panic!("WINK_BLE_PASSKEY must be exactly 6 digits");
-    }
-    let mut v = 0u32;
-    let mut i = 0;
-    while i < 6 {
-        if !b[i].is_ascii_digit() {
-            panic!("WINK_BLE_PASSKEY must be exactly 6 digits");
-        }
-        v = v * 10 + (b[i] - b'0') as u32;
-        i += 1;
-    }
-    v
-}
-
 /// Reasons [`Timing::check`] rejects a configuration.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConfigError {
@@ -341,24 +322,6 @@ mod tests {
             Timing { alt_default_s: 11, ..TIMING }.check(),
             Err(ConfigError::AltDefaultOverCap)
         );
-    }
-
-    #[test]
-    fn passkey() {
-        assert_eq!(parse_passkey("004711"), 4711);
-        assert_eq!(parse_passkey("999999"), 999_999);
-    }
-
-    #[test]
-    #[should_panic]
-    fn passkey_rejects_short() {
-        parse_passkey("12345");
-    }
-
-    #[test]
-    #[should_panic]
-    fn passkey_rejects_letters() {
-        parse_passkey("12345a");
     }
 
     #[test]

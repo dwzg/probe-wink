@@ -30,17 +30,32 @@ without Android Studio:
 sdkmanager --sdk_root=$HOME/Android/Sdk "platform-tools" "platforms;android-36" "build-tools;36.0.0"
 ```
 
-Without USB: copy the APK to the phone and open it (allow "install unknown apps" for
-your file manager once). Debug and release builds are signed with this machine's debug
-key, so updates install over each other only when built on the same machine.
+Without USB: open the APK from the
+[latest release](https://github.com/dwzg/probe-wink/releases/latest) on the phone and
+allow the install once.
+
+### Publishing
+
+`make release` in the repo root publishes the app together with the firmware
+([firmware/README.md](../firmware/README.md#updates-over-bluetooth)). Android installs an
+update only if it is signed with the same key as the installed app. That key is
+`android/release.jks` with its password in `android/keystore.properties`, both git-ignored:
+keep a copy of both. Without them you can make a new key, but everybody has to uninstall
+the app once. Debug builds have another key, so they do not install over a published app.
+
+```sh
+keytool -genkeypair -keystore release.jks -alias probewink -keyalg RSA -keysize 3072 \
+    -validity 18250 -dname "CN=ProbeWink"
+printf 'storeFile=release.jks\nstorePassword=…\nkeyAlias=probewink\nkeyPassword=…\n' > keystore.properties
+```
 
 ## First run
 
 1. Allow **Nearby devices** (Bluetooth) and **Notifications** (for the connection notice).
 2. **Choose** → pick `PWink` from the paired devices, or **Scan for modules…** if it
    isn't paired yet. Only the LH (master) module accepts phone connections.
-3. Pairing: Android asks for the module's passkey (`WINK_BLE_PASSKEY` the firmware was
-   built with; for a devkit build it's in `firmware/.envrc`).
+3. Pairing: flick the headlamp switch first, then confirm when Android asks. New phones can
+   pair for 5 minutes after that.
 4. **Add widget**, or long-press the home screen → Widgets → ProbeWink.
 
 ## How it works
@@ -48,11 +63,12 @@ key, so updates install over each other only when built on the same machine.
 | Part | File | Role |
 |---|---|---|
 | Protocol | `Protocol.kt` | UUIDs, commands, parsing of state notifications; mirrors `firmware/wink-app/src/ble_phone.rs` and `firmware/wink-core/src/command.rs` |
-| Link | `WinkLink.kt` | GATT client: connect by address, MTU 185, one operation at a time, notifications, pairing errors |
+| Link | `WinkLink.kt` | GATT client: connect by address, MTU 517, one operation at a time, notifications, pairing errors |
 | Service | `WinkService.kt` | Foreground service (type `connectedDevice`) that owns the link. Widgets start it directly; it connects, sends, stays connected 90 s for follow-up taps, then disconnects |
 | State | `Store.kt` | Settings, last known module state (persisted for the widgets), log |
 | Widgets | `Widgets.kt`, `ActionWidgetConfigure.kt` | RemoteViews widgets, per-widget action |
 | App | `MainActivity.kt` | Setup and full control |
+| Firmware update | `UpdateActivity.kt`, `Releases.kt`, `Updater.kt`, `Firmware.kt` | Gets the latest GitHub release (the only use of the internet permission) or a `.bin` file, sends it to both modules and checks that they come back running it |
 
 Starting a foreground service from a widget tap is allowed on Android 12+ (user
 interaction with a widget). The module is reached by its stored address, so no scan

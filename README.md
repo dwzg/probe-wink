@@ -18,9 +18,9 @@ comes from the retractor's own feed; no wires go into the cabin.
 
 | Part              | State                                                   |
 |-------------------|---------------------------------------------------------|
-| PCB (rev C)       | designed, ERC/DRC and layout checks pass; not yet built |
+| PCB (rev C)       | built; the first board boots on the bench; relay, sensing and 12 V supply not yet tested |
 | Housing (rev C)   | designed and checked on the model; not yet printed      |
-| Firmware          | logic unit-tested on the host; runs on an ESP32 devkit (boot, radio, BLE, phone pairing); not yet run on the module |
+| Firmware          | logic unit-tested on the host; runs on the first module (boot, radio, BLE pairing, update over Bluetooth); relay, sensing and sleep not yet tested |
 | Android app       | built with home-screen widgets; unit tests and lint pass; not yet run on a phone |
 | On the car        | nothing tested yet                                      |
 
@@ -41,6 +41,14 @@ retractor sends that lamp the opposite way. Details:
 - [Building](docs/building.md)
 - [Testing](docs/testing.md)
 - [Design notes](docs/design-notes.md)
+
+## Download
+
+The [latest release](https://github.com/dwzg/probe-wink/releases/latest) has the
+Android app (`.apk`; open it on the phone and allow the install) and the module
+firmware (`.bin`). A module needs USB once
+([building.md](docs/building.md#4-the-firmware)); after that the app gets new firmware
+itself and sends it over Bluetooth.
 
 ## Repository
 
@@ -63,7 +71,8 @@ library as a submodule. Clone with `git clone --recurse-submodules`, or run
 ```sh
 make pcb         # schematic -> ERC/netlist check -> board (route, DRC, layout checks) -> JLCPCB files
 make enclosure   # board geometry -> housing STEP/STL -> enclosure checks -> renders
-make firmware    # module firmware; needs WINK_BLE_PASSKEY (couple the modules in the app)
+make firmware    # module firmware
+make release     # publish firmware and app as a GitHub release
 make devkit      # the same firmware for an ESP32 DEVKITV1 test bench
 make android     # Android app, debug APK
 make test        # firmware logic tests + Android unit tests

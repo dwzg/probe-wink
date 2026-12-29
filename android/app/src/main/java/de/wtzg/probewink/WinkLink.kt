@@ -35,6 +35,8 @@ class WinkLink(private val context: Context, private val events: Events) {
         data object EnableNotify : Op
         class Write(val command: String, val done: ((Boolean) -> Unit)?) : Op
         class WriteKey(val key: ByteArray, val done: (Boolean) -> Unit) : Op
+        class WriteUpdate(val data: ByteArray, val done: (Boolean) -> Unit) : Op
+        class Ready(val done: () -> Unit) : Op
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -42,6 +44,8 @@ class WinkLink(private val context: Context, private val events: Events) {
     private var command: BluetoothGattCharacteristic? = null
     private var state: BluetoothGattCharacteristic? = null
     private var keyChar: BluetoothGattCharacteristic? = null
+    private var updateChar: BluetoothGattCharacteristic? = null
+    private var mtu = 23
     private val ops = ArrayDeque<Op>()
     private val pending = ArrayDeque<Op>()          // queued before the link is up
     private var current: Op? = null
@@ -69,6 +73,18 @@ class WinkLink(private val context: Context, private val events: Events) {
     /** Queue a link-key write (coupling). Fails at once on firmware without the key characteristic. */
     fun writeKey(key: ByteArray, done: (Boolean) -> Unit) = queue(Op.WriteKey(key, done))
 
+    /** Queue one write to the firmware update characteristic (at most [maxWrite] bytes). */
+    fun writeUpdate(data: ByteArray, done: (Boolean) -> Unit) = queue(Op.WriteUpdate(data, done))
+
+    /** Run [done] once the link is ready. */
+    fun whenReady(done: () -> Unit) = queue(Op.Ready(done))
+
+    val canUpdate get() = updateChar != null
+    val maxWrite get() = minOf(mtu - 3, 512)
+
+    /** Ask for a short connection interval (firmware update). */
+    fun fast() { gatt?.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH) }
+
     private fun queue(op: Op) {
         if (ready) enqueue(op) else pending.addLast(op)
     }
@@ -83,6 +99,7 @@ class WinkLink(private val context: Context, private val events: Events) {
         command = null
         state = null
         keyChar = null
+        updateChar = null
         failAll(ops)
         current?.let { finish(it, false) }
         current = null
@@ -131,6 +148,7 @@ class WinkLink(private val context: Context, private val events: Events) {
         when (op) {
             is Op.Write -> op.done?.invoke(ok)
             is Op.WriteKey -> op.done(ok)
+            is Op.WriteUpdate -> op.done(ok)
             else -> Unit
         }
     }
@@ -142,7 +160,7 @@ class WinkLink(private val context: Context, private val events: Events) {
                 when {
                     newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS -> {
                         Store.log("connected, asking for a larger MTU")
-                        if (!g.requestMtu(185)) g.discoverServices()
+                        if (!g.requestMtu(517)) g.discoverServices()
                     }
                     newState == BluetoothProfile.STATE_DISCONNECTED -> {
                         val wasReady = ready
@@ -174,6 +192,7 @@ class WinkLink(private val context: Context, private val events: Events) {
             main.post {
                 if (g != gatt) return@post
                 Store.log("MTU $mtu")
+                if (status == BluetoothGatt.GATT_SUCCESS) this@WinkLink.mtu = mtu
                 g.discoverServices()
             }
         }
@@ -185,9 +204,10 @@ class WinkLink(private val context: Context, private val events: Events) {
                 command = svc?.getCharacteristic(Protocol.COMMAND)
                 state = svc?.getCharacteristic(Protocol.STATE)
                 keyChar = svc?.getCharacteristic(Protocol.KEY)
+                updateChar = svc?.getCharacteristic(Protocol.UPDATE)
                 // Android caches a bonded device's services from the first connection. After a
                 // firmware update that added characteristics, refresh the cache once and rediscover.
-                if (svc != null && keyChar == null && !refreshed) {
+                if (svc != null && (keyChar == null || updateChar == null) && !refreshed) {
                     refreshed = true
                     if (refreshCache(g)) {
                         Store.log("services look stale, refreshing Android's GATT cache")
@@ -282,11 +302,11 @@ class WinkLink(private val context: Context, private val events: Events) {
         if (!auth) { fail("Could not $what (GATT status $status)."); return }
         val device = gatt?.device
         if (device != null && device.bondState != BluetoothDevice.BOND_BONDED) {
-            Store.log("not paired yet: starting pairing (enter the passkey when Android asks)")
+            Store.log("not paired yet: starting pairing (confirm when Android asks)")
             device.createBond()
-            fail("Pairing started: enter the module's passkey when Android asks, then try again.")
+            fail("Pairing started: confirm when Android asks, then try again.")
         } else {
-            fail("The module refused the pairing. Remove it in Android's Bluetooth settings, then pair again.")
+            fail("The module refused this phone. Remove it in Android's Bluetooth settings, flick the headlamp switch, then pair again.")
         }
     }
 
@@ -330,6 +350,22 @@ class WinkLink(private val context: Context, private val events: Events) {
                 }
                 Store.log("→ link key (${op.key.size} bytes)")
                 writeChar(g, k, op.key)
+            }
+            is Op.WriteUpdate -> {
+                val u = updateChar
+                if (u == null) {
+                    current = null
+                    op.done(false)
+                    next()
+                    return
+                }
+                writeChar(g, u, op.data)
+            }
+            is Op.Ready -> {
+                current = null
+                op.done()
+                next()
+                return
             }
         }
         if (!started) {

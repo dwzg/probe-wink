@@ -2,7 +2,8 @@
 #
 #   make pcb         schematic -> ERC/netlist check -> board (place, route, DRC, layout checks) -> fab files
 #   make enclosure   board geometry -> housing (STEP/STL) -> enclosure checks -> renders
-#   make firmware    ESP32-C3 module firmware (needs WINK_BLE_PASSKEY or firmware/.envrc)
+#   make firmware    ESP32-C3 module firmware
+#   make release     publish firmware and app as a GitHub release (needs the gh CLI)
 #   make devkit      the same firmware for an ESP32 DEVKITV1 test bench
 #   make android     Android app (debug APK)
 #   make test        firmware core tests + Android unit tests
@@ -10,9 +11,10 @@
 
 PY      ?= python3
 ENC_PY  ?= enclosure/.venv/bin/python
-SECRETS  = $(if $(wildcard firmware/.envrc),. ./.envrc &&,)
+# Local build settings (git-ignored), if there are any.
+FW_ENV   = $(if $(wildcard firmware/.envrc),. ./.envrc &&,)
 
-.PHONY: all pcb enclosure firmware devkit android test
+.PHONY: all pcb enclosure firmware release devkit android test
 
 all: pcb enclosure firmware android
 
@@ -29,7 +31,10 @@ enclosure:
 	$(ENC_PY) enclosure/render.py
 
 firmware:
-	cd firmware && $(SECRETS) cargo build -p wink-app --release
+	cd firmware && $(FW_ENV) cargo build -p wink-app --release
+
+release:
+	scripts/release publish
 
 devkit:
 	firmware/scripts/devkit build
