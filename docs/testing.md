@@ -40,12 +40,13 @@ Details: [firmware/README.md](../firmware/README.md#esp32-devkitv1-test-bench).
 ## Bench test of a built module
 
 On a bench supply (12.6–13.8 V; below about 10–11.9 V the firmware refuses to
-switch the relay on). A changeover switch that puts 12 V on lead 1 or lead 2
+switch the relay on). A changeover switch that puts 12 V on lead 1 (DN) or lead 3 (UP)
 stands in for the headlamp switch:
 
 1. At power-up the relay stays off.
-2. At rest, lead 2 connects to lead 3 and lead 1 to lead 4. Energized, lead 2
-   connects to lead 4 and lead 1 to lead 3. Leads 1 and 2 never connect.
+2. At rest, lead 2 (rU) connects to lead 3 (UP) and lead 4 (rD) to lead 1 (DN).
+   Energized, lead 2 connects to lead 1 and lead 4 to lead 3. Leads 1 and 3 never
+   connect.
 3. Switching a command line live wakes the module from deep sleep.
 4. Measure the sleep current.
 5. Failsafe: with the RH relay on, power off the master. The RH relay must drop
